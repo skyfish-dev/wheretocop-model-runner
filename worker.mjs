@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import sharp from 'sharp';
 
 const task = 'mF7TaaJ1fyuoCtb4M';
 const actor = 'Vw1EDApmqzgczTA1a';
@@ -64,13 +65,16 @@ async function identify(item) {
     const digest = createHash('sha256').update(bytes).digest('hex');
     if (seen.has(digest)) continue;
     seen.add(digest);
-    images.push(bytes.toString('base64'));
+    const resized = await sharp(bytes, { limitInputPixels: 40_000_000 }).rotate()
+      .resize({ width: 448, height: 448, fit: 'inside', withoutEnlargement: true }).jpeg().toBuffer().catch(() => null);
+    if (!resized) continue;
+    images.push(resized.toString('base64'));
     evidence.push(source);
-    if (images.length === 3) break;
+    if (images.length === 2) break;
   }
   if (images.length < 2) return;
   const response = await fetch('http://127.0.0.1:11434/api/generate', {
-    method: 'POST', signal: AbortSignal.timeout(240_000),
+    method: 'POST', signal: AbortSignal.timeout(420_000),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model, images, stream: false, options: { temperature: 0, num_ctx: 4096, num_predict: 128 },
@@ -140,7 +144,10 @@ for (const [seller, items] of queues) {
   if (!items.length) { console.log(seller + ': no code-only albums available'); continue; }
   const start = (batch * limit) % items.length;
   for (const item of [...items.slice(start), ...items.slice(0, start)].slice(0, limit)) {
-    const result = await identify(item);
+    const result = await identify(item).catch(error => {
+      console.log(item.key + ': identification failed (' + error.name + ')');
+      return undefined;
+    });
     if (result) modelResults[item.key] = result;
     console.log(item.key + ': ' + (result?.title ?? 'unresolved'));
   }
