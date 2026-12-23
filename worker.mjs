@@ -84,6 +84,30 @@ async function identify(item) {
     && !/\b(?:unknown|unidentified|probably|possibly|generic)\b/i.test(title)) return { title, evidence, model };
 }
 
+async function importerRequest(payload) {
+  const tokenUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+  tokenUrl.searchParams.set('audience', 'wheretocop-catalog-models');
+  const tokenResponse = await fetch(tokenUrl, {
+    headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+    redirect: 'error', signal: AbortSignal.timeout(10000),
+  });
+  if (!tokenResponse.ok) throw Error('GitHub did not issue a worker identity token.');
+  const { value: token } = await tokenResponse.json();
+  if (!token) throw Error('GitHub returned an empty worker identity token.');
+  return fetch('https://wheretocop.vercel.app/api/catalog-sync', {
+    method: 'POST', signal: AbortSignal.timeout(310_000), redirect: 'error',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+if (process.argv.includes('--check-importer')) {
+  const response = await importerRequest({});
+  if (response.status !== 400) throw Error('Importer authentication check returned HTTP ' + response.status);
+  console.log('Live importer accepted the worker identity.');
+  process.exit(0);
+}
+
 if (!Number.isInteger(limit) || limit < 1 || limit > 25) throw Error('Use 1–25 albums per seller.');
 const runId = process.env.RUN_ID?.trim()
   || (await apify('key-value-stores/ZFXjWdZYkLlQuHAzc/records/LATEST_CATALOG_RUN')).id;
@@ -121,20 +145,7 @@ for (const [seller, items] of queues) {
   }
 }
 if (process.env.PUBLISH === 'true' && Object.keys(modelResults).length) {
-  const tokenUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
-  tokenUrl.searchParams.set('audience', 'wheretocop-catalog-models');
-  const tokenResponse = await fetch(tokenUrl, {
-    headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
-    redirect: 'error', signal: AbortSignal.timeout(10000),
-  });
-  if (!tokenResponse.ok) throw Error('GitHub did not issue a worker identity token.');
-  const { value: token } = await tokenResponse.json();
-  if (!token) throw Error('GitHub returned an empty worker identity token.');
-  const response = await fetch('https://wheretocop.vercel.app/api/catalog-sync', {
-    method: 'POST', signal: AbortSignal.timeout(310_000), redirect: 'error',
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ eventType: resource.status === 'SUCCEEDED' ? 'ACTOR.RUN.SUCCEEDED' : 'ACTOR.RUN.TIMED_OUT', resource, modelResults }),
-  });
+  const response = await importerRequest({ eventType: resource.status === 'SUCCEEDED' ? 'ACTOR.RUN.SUCCEEDED' : 'ACTOR.RUN.TIMED_OUT', resource, modelResults });
   if (!response.ok) throw Error('Catalog importer returned HTTP ' + response.status);
   console.log('Importer response', await response.json());
 }

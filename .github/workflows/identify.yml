@@ -33,6 +33,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify the live importer connection
+        run: node worker.mjs --check-importer
       - name: Start Ollama
         run: |
           curl -fsSL https://ollama.com/install.sh -o "$RUNNER_TEMP/install-ollama.sh"
