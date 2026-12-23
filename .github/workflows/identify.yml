@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: album-identification
@@ -49,5 +50,4 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
           ALBUMS_PER_SELLER: ${{ inputs.albums_per_seller || 4 }}
-          CATALOG_WEBHOOK_SECRET: ${{ secrets.CATALOG_WEBHOOK_SECRET }}
         run: node worker.mjs

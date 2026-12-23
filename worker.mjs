@@ -7,7 +7,6 @@ const completed = new Set(['SUCCEEDED', 'TIMED-OUT']);
 const model = 'qwen3-vl:8b-instruct';
 const validId = value => /^[a-z\d]{10,25}$/i.test(value ?? '');
 const limit = Number(process.env.ALBUMS_PER_SELLER || 1);
-const secret = process.env.CATALOG_WEBHOOK_SECRET;
 
 async function apify(path) {
   const response = await fetch('https://api.apify.com/v2/' + path, {
@@ -86,10 +85,11 @@ async function identify(item) {
 }
 
 if (!Number.isInteger(limit) || limit < 1 || limit > 25) throw Error('Use 1–25 albums per seller.');
-const runId = process.env.RUN_ID?.trim();
+const runId = process.env.RUN_ID?.trim()
+  || (await apify('key-value-stores/ZFXjWdZYkLlQuHAzc/records/LATEST_CATALOG_RUN')).id;
 if (runId && !validId(runId)) throw Error('Invalid Apify run ID.');
-const resource = runId ? (await apify('actor-runs/' + runId)).data
-  : (await apify('actor-tasks/' + task + '/runs?desc=true&limit=30')).data.items.find(run => completed.has(run.status));
+if (!runId) throw Error('No crawl run is available.');
+const resource = (await apify('actor-runs/' + runId)).data;
 if (resource?.actId !== actor || resource.actorTaskId !== task || !validId(resource.defaultDatasetId)
   || (process.env.PUBLISH === 'true' && !completed.has(resource.status))) throw Error('Expected a matching catalog run, completed for publication.');
 
@@ -119,10 +119,18 @@ for (const [seller, items] of queues) {
   }
 }
 if (process.env.PUBLISH === 'true' && Object.keys(modelResults).length) {
-  if (!secret) throw Error('Catalog webhook secret is unavailable.');
+  const tokenUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+  tokenUrl.searchParams.set('audience', 'wheretocop-catalog-models');
+  const tokenResponse = await fetch(tokenUrl, {
+    headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+    redirect: 'error', signal: AbortSignal.timeout(10000),
+  });
+  if (!tokenResponse.ok) throw Error('GitHub did not issue a worker identity token.');
+  const { value: token } = await tokenResponse.json();
+  if (!token) throw Error('GitHub returned an empty worker identity token.');
   const response = await fetch('https://wheretocop.vercel.app/api/catalog-sync', {
     method: 'POST', signal: AbortSignal.timeout(310_000), redirect: 'error',
-    headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify({ eventType: resource.status === 'SUCCEEDED' ? 'ACTOR.RUN.SUCCEEDED' : 'ACTOR.RUN.TIMED_OUT', resource, modelResults }),
   });
   if (!response.ok) throw Error('Catalog importer returned HTTP ' + response.status);
