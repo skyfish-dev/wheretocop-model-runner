@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import sharp from 'sharp';
 
 const task = 'mF7TaaJ1fyuoCtb4M';
 const actor = 'Vw1EDApmqzgczTA1a';
@@ -56,6 +55,7 @@ async function photo(source) {
 }
 
 async function identify(item) {
+  const { default: sharp } = await import('sharp');
   const images = [];
   const evidence = [];
   const seen = new Set();

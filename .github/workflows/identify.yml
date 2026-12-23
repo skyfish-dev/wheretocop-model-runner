@@ -37,12 +37,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install image tools
+        if: ${{ !inputs.auth_only }}
+        run: npm install --no-save --no-package-lock sharp@0.34.5
       - name: Verify the live importer connection
         run: node worker.mjs --check-importer
       - name: Start Ollama
         if: ${{ !inputs.auth_only }}
         run: |
-          npm install --no-save --no-package-lock sharp@0.34.5
           curl -fsSL https://ollama.com/install.sh -o "$RUNNER_TEMP/install-ollama.sh"
           sh "$RUNNER_TEMP/install-ollama.sh"
           if ! curl -fsS http://127.0.0.1:11434/api/tags; then
