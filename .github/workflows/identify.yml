@@ -1,0 +1,53 @@
+name: Identify album models
+on:
+  schedule:
+    - cron: '30 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Apify catalog run ID
+        type: string
+      publish:
+        description: Send recognized models to production
+        type: boolean
+        default: false
+      albums_per_seller:
+        description: Maximum albums per seller
+        type: number
+        default: 1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: album-identification
+  cancel-in-progress: false
+
+jobs:
+  identify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh -o "$RUNNER_TEMP/install-ollama.sh"
+          sh "$RUNNER_TEMP/install-ollama.sh"
+          if ! curl -fsS http://127.0.0.1:11434/api/tags; then
+            nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          fi
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:11434/api/tags; then break; fi
+            sleep 1
+          done
+          ollama pull qwen3-vl:8b-instruct
+      - name: Identify models and deliver results
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+          ALBUMS_PER_SELLER: ${{ inputs.albums_per_seller || 4 }}
+          CATALOG_WEBHOOK_SECRET: ${{ secrets.CATALOG_WEBHOOK_SECRET }}
+        run: node worker.mjs
