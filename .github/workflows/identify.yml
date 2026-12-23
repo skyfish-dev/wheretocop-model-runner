@@ -7,6 +7,10 @@ on:
       run_id:
         description: Apify catalog run ID
         type: string
+      auth_only:
+        description: Test the live importer identity without loading Ollama
+        type: boolean
+        default: false
       publish:
         description: Send recognized models to production
         type: boolean
@@ -21,7 +25,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: album-identification
+  group: ${{ inputs.auth_only && 'auth-check' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
@@ -36,6 +40,7 @@ jobs:
       - name: Verify the live importer connection
         run: node worker.mjs --check-importer
       - name: Start Ollama
+        if: ${{ !inputs.auth_only }}
         run: |
           curl -fsSL https://ollama.com/install.sh -o "$RUNNER_TEMP/install-ollama.sh"
           sh "$RUNNER_TEMP/install-ollama.sh"
@@ -48,6 +53,7 @@ jobs:
           done
           ollama pull qwen3-vl:8b-instruct
       - name: Identify models and deliver results
+        if: ${{ !inputs.auth_only }}
         env:
           RUN_ID: ${{ inputs.run_id }}
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
