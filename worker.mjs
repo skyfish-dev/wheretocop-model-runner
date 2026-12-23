@@ -26,10 +26,11 @@ function candidate(row) {
     const cleaned = title.replace(/^\s*[^\p{L}\p{N}]*\s*(?:¥\s*\d+(?:\.\d+)?|\d+\s*¥)?\s*/u, '')
       .replace(/\b(?=[a-z\d-]*\d)[a-z\d]+(?:-[a-z\d]+)*\b/gi, ' ');
     const words = cleaned.match(/\p{L}+/gu) ?? [];
-    if (/how to|contact|giveaway|announcement|size chart/i.test(title)
-      || words.some(word => word.length >= 2 && /[^\p{Script=Latin}]/u.test(word))
+    if (/how to|contact|giveaway|announcement|size chart|whatsapp|^all items$|^gtbuy\s*=|^.*yupoo!?$/i.test(title)) return;
+    const labelCode = /^\s*\d*\s*(?:竖标|横标|小标|大标|圆标|方标)/u.test(title);
+    if (!labelCode && (words.some(word => word.length >= 2 && /[^\p{Script=Latin}]/u.test(word))
       || (words.length >= 2 && words.some(word => word.length >= 3)
-        && !words.every(word => /^(?:sku|code|batch|model|no|item|product|link|[a-z])$/i.test(word)))) return;
+        && !words.every(word => /^(?:sku|code|batch|model|no|item|product|link|[a-z])$/i.test(word))))) return;
     const images = [...new Set([row.image, ...(Array.isArray(row.images) ? row.images : [])]
       .map(value => String(typeof value === 'object' ? value?.url ?? '' : value ?? '').replace(/^\/\//, 'https:')))];
     const pattern = new RegExp('^https://photo\\.yupoo\\.com/' + seller + '/[a-f\\d]+/(?:medium|small|big|square)\\.(?:jpe?g|png|webp)$', 'i');
