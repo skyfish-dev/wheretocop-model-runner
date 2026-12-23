@@ -90,8 +90,10 @@ const runId = process.env.RUN_ID?.trim()
 if (runId && !validId(runId)) throw Error('Invalid Apify run ID.');
 if (!runId) throw Error('No crawl run is available.');
 const resource = (await apify('actor-runs/' + runId)).data;
-if (resource?.actId !== actor || resource.actorTaskId !== task || !validId(resource.defaultDatasetId)
-  || (process.env.PUBLISH === 'true' && !completed.has(resource.status))) throw Error('Expected a matching catalog run, completed for publication.');
+if (resource?.actId !== actor || !validId(resource.defaultDatasetId)
+  || (process.env.PUBLISH === 'true' && (resource.actorTaskId !== task || !completed.has(resource.status)))) {
+  throw Error('Expected a matching catalog run, completed for publication.');
+}
 
 const queues = new Map([...sellers].map(seller => [seller, []]));
 const keys = new Set();
