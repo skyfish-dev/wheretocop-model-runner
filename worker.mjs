@@ -72,7 +72,7 @@ async function identify(item) {
     evidence.push(source);
     if (images.length === 2) break;
   }
-  if (images.length < 2) return;
+  if (images.length < 2) { console.log(item.key + ': only ' + images.length + ' usable photo(s) of ' + item.photos.length); return; }
   const response = await fetch('http://127.0.0.1:11434/api/generate', {
     method: 'POST', signal: AbortSignal.timeout(420_000),
     headers: { 'Content-Type': 'application/json' },
@@ -84,6 +84,7 @@ async function identify(item) {
   });
   if (!response.ok) throw Error('Ollama returned HTTP ' + response.status);
   const answer = JSON.parse((await response.json()).response);
+  if (process.env.PUBLISH !== 'true') console.log(item.key + ': model answered ' + JSON.stringify(answer) + ' from ' + evidence.join(' '));
   const title = typeof answer.title === 'string' ? answer.title.trim() : '';
   if (answer.status === 'identified' && title.length >= 5 && title.length <= 160
     && !/\b(?:unknown|unidentified|probably|possibly|generic)\b/i.test(title)) return { title, evidence, model };
