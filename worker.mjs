@@ -94,6 +94,14 @@ async function photo(source) {
   return length ? Buffer.concat(chunks) : undefined;
 }
 
+// Weidian's image CDN serves product photos without hotlink checks; fetched directly, capped at 5 MB.
+async function directPhoto(source) {
+  const response = await fetch(source, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
+  if (!response.ok || !/^image\/(?:jpeg|png|webp)\b/i.test(response.headers.get('content-type') ?? '')) return;
+  const bytes = Buffer.from(await response.arrayBuffer());
+  return bytes.length && bytes.length <= 5 * 1024 * 1024 ? bytes : undefined;
+}
+
 async function identify(item) {
   const { default: sharp } = await import('sharp');
   const images = [];
@@ -231,8 +239,10 @@ async function searchName(item, key) {
   const codes = styleCodes(item.title);
   const parts = [];
   const evidence = [];
-  for (const source of item.images.filter(url => /^https:\/\/photo\.yupoo\.com\/[\w-]+\/[a-f\d]+\/(?:medium|small|big|square)\.jpe?g$/i.test(url)).slice(0, 2)) {
-    const bytes = await photo(source).catch(() => undefined);
+  const yupoo = /^https:\/\/photo\.yupoo\.com\/[\w-]+\/[a-f\d]+\/(?:medium|small|big|square)\.jpe?g$/i;
+  const weidian = /^https:\/\/si\.geilicdn\.com\/[\w.-]+\.(?:jpe?g|png|webp)$/i;
+  for (const source of item.images.filter(url => yupoo.test(url) || weidian.test(url)).slice(0, 2)) {
+    const bytes = await (weidian.test(source) ? directPhoto(source) : photo(source)).catch(() => undefined);
     const resized = bytes && await sharp(bytes, { limitInputPixels: 40_000_000 }).rotate()
       .resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true }).jpeg().toBuffer().catch(() => null);
     if (!resized) continue;
