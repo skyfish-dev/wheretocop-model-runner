@@ -212,6 +212,7 @@ jobs:
           CLOUD_SELLERS: ${{ inputs.cloud_sellers }}
           CLOUD_ALBUMS: ${{ inputs.albums_per_seller }}
           MAX_USD: '5'
+          CLOUD_PROBE: ${{ inputs.auth_only }}
         run: node worker.mjs --cloud
       - name: Remember named albums
         if: ${{ always() && inputs.publish }}

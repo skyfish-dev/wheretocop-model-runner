@@ -555,6 +555,20 @@ async function cloudIdentify(item, cloudModel) {
   }
 }
 
+if (process.argv.includes('--cloud') && process.env.CLOUD_PROBE === 'true') {
+  const headers = { Authorization: 'Bearer ' + process.env.YUNQIAO_API_KEY, 'Content-Type': 'application/json' };
+  const list = await fetch('https://yunqiaoapi.com/v1/models', { headers, signal: AbortSignal.timeout(30_000) });
+  const models = list.ok ? (await list.json()).data?.map(entry => entry.id) ?? [] : [];
+  console.log('Models on this key (' + list.status + '): ' + models.join(', '));
+  for (const name of [process.env.CLOUD_MODEL, 'gpt-6-luna', 'claude-haiku-5-5'].filter((v, i, a) => v && a.indexOf(v) === i)) {
+    const started = Date.now();
+    const response = await fetch('https://yunqiaoapi.com/v1/chat/completions', { method: 'POST', headers, signal: AbortSignal.timeout(120_000),
+      body: JSON.stringify({ model: name, max_tokens: 10, messages: [{ role: 'user', content: 'Say OK' }] }) })
+      .catch(error => ({ status: 0, text: async () => error.message }));
+    console.log(name + ': HTTP ' + response.status + ' in ' + (Date.now() - started) + ' ms: ' + (await response.text()).slice(0, 200));
+  }
+  process.exit(0);
+}
 if (process.argv.includes('--cloud')) {
   const cloudModel = process.env.CLOUD_MODEL || 'gpt-6-luna';
   const maxUsd = Number(process.env.MAX_USD || 5);
