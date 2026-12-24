@@ -206,6 +206,7 @@ jobs:
       - name: Name albums from photos
         env:
           YUNQIAO_API_KEY: ${{ secrets.YUNQIAO_API_KEY }}
+          YUNQIAO_GPT_KEY: ${{ secrets.YUNQIAO_GPT_KEY }}
           RUN_ID: ${{ inputs.run_id }}
           PUBLISH: ${{ inputs.publish }}
           CLOUD_MODEL: ${{ inputs.cloud_model }}
