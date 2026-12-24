@@ -258,7 +258,8 @@ if (process.argv.includes('--corrections')) {
   const titleUpdates = {};
   for (const fix of fixes) {
     const item = listings.get(fix.key);
-    if (!item || item.title !== fix.oldTitle) { console.log(fix.key + ': skipped (current title is ' + JSON.stringify(item?.title) + ')'); continue; }
+    // The catalog API can lag a few minutes; the importer checks the stored title itself.
+    if (!item) { console.log(fix.key + ': skipped (listing not found)'); continue; }
     titleUpdates[fix.key] = { oldTitle: fix.oldTitle, title: fix.title, evidence: item.images.slice(0, 1) };
   }
   if (Object.keys(titleUpdates).length) {
