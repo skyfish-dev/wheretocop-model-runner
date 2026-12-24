@@ -231,23 +231,60 @@ async function nameListing(item) {
   return { oldTitle: item.title, title: (name + (codes.length ? ' · ' + codes.join(' ') : '')).slice(0, 160), evidence };
 }
 
-// Search mode: look each style code up with a search API and take the exact retail name, e.g. "1203A739-401" ->
+// Search mode: look each style code up with free search APIs and take the exact retail name, e.g. "1203A739-401" ->
 // "ASICS Gel-NYC Storm Cloud Pure Silver". A name is used only when it comes from a result that contains the code
 // and the model confirms that listing matches the photos.
 let geminiModel = process.env.GEMINI_MODEL || '';
+// Free search plans, used in this order until each runs out (Serper's 2,500 are Google results).
+const searchProviders = [
+  { name: 'serper', key: process.env.SERPER_API_KEY, run: async (key, q) => {
+    const r = await fetch('https://google.serper.dev/search', { method: 'POST', signal: AbortSignal.timeout(30_000),
+      headers: { 'Content-Type': 'application/json', 'X-API-KEY': key }, body: JSON.stringify({ q, num: 10 }) });
+    return [r, j => (j.organic ?? []).map(o => ({ title: o.title, url: o.link, content: o.snippet }))];
+  } },
+  { name: 'exa', key: process.env.EXA_API_KEY, run: async (key, q) => {
+    const r = await fetch('https://api.exa.ai/search', { method: 'POST', signal: AbortSignal.timeout(30_000),
+      headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+      body: JSON.stringify({ query: q, numResults: 8, contents: { text: { maxCharacters: 400 } } }) });
+    return [r, j => (j.results ?? []).map(o => ({ title: o.title, url: o.url, content: o.text }))];
+  } },
+  { name: 'tavily', key: process.env.TAVILY_API_KEY, run: async (key, q) => {
+    const r = await fetch('https://api.tavily.com/search', { method: 'POST', signal: AbortSignal.timeout(60_000),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+      body: JSON.stringify({ query: q, max_results: 8, search_depth: 'basic' }) });
+    return [r, j => (j.results ?? []).map(o => ({ title: o.title, url: o.url, content: o.content }))];
+  } },
+  { name: 'brave', key: process.env.BRAVE_API_KEY, run: async (key, q) => {
+    const r = await fetch('https://api.search.brave.com/res/v1/web/search?count=10&q=' + encodeURIComponent(q), { signal: AbortSignal.timeout(30_000),
+      headers: { Accept: 'application/json', 'X-Subscription-Token': key } });
+    return [r, j => (j.web?.results ?? []).map(o => ({ title: o.title, url: o.url, content: o.description }))];
+  } },
+].filter(provider => provider.key);
+async function webSearch(query) {
+  while (searchProviders.length) {
+    const provider = searchProviders[0];
+    const [response, read] = await provider.run(provider.key, query);
+    // Out of free quota (or key refused): move on to the next plan for the rest of this run.
+    if ([401, 402, 403, 429, 432, 433].includes(response.status)) {
+      console.log('Search plan ' + provider.name + ' stopped with HTTP ' + response.status + '; switching.');
+      searchProviders.shift();
+      continue;
+    }
+    if (!response.ok) throw Error(provider.name + ' returned HTTP ' + response.status);
+    return { results: read(await response.json()) };
+  }
+  return { limited: true };
+}
+
 async function searchName(item, key) {
   const { default: sharp } = await import('sharp');
   const codes = styleCodes(item.title);
-  // 1. Real search results for the exact code (Tavily search API, free plan).
-  const found = await fetch('https://api.tavily.com/search', {
-    method: 'POST', signal: AbortSignal.timeout(60_000),
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.TAVILY_API_KEY },
-    body: JSON.stringify({ query: codes.map(code => '"' + code + '"').join(' ') + ' ' + (nameWords(item.title)[0] ?? ''), max_results: 8, search_depth: 'basic' }),
-  });
-  if (found.status === 429 || found.status === 432 || found.status === 433) return { limited: true, quota: 'search' };
-  if (!found.ok) throw Error('Search returned HTTP ' + found.status);
+  // 1. Real search results for the exact code, from whichever free search plan still has quota.
+  const query = codes.map(code => '"' + code + '"').join(' ') + ' ' + (nameWords(item.title)[0] ?? '');
+  const raw = await webSearch(query);
+  if (raw.limited) return { limited: true, quota: 'search' };
   const loose = text => String(text ?? '').toUpperCase().replace(/[\s-]+/g, '');
-  const results = ((await found.json()).results ?? [])
+  const results = raw.results
     .filter(result => codes.some(code => loose(result.title).includes(loose(code)) || loose(result.content).includes(loose(code))))
     .map(result => ({ title: String(result.title).slice(0, 200), url: result.url, snippet: String(result.content ?? '').slice(0, 300) }));
   if (!results.length) return { skip: 'no listing with that code' };
@@ -295,7 +332,8 @@ async function searchName(item, key) {
 if (process.argv.includes('--search')) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw Error('Add the GEMINI_API_KEY repository secret (free at aistudio.google.com/apikey).');
-  if (!process.env.TAVILY_API_KEY) throw Error('Add the TAVILY_API_KEY repository secret (free plan at app.tavily.com).');
+  if (!searchProviders.length) throw Error('Add at least one search key secret: SERPER_API_KEY, EXA_API_KEY, TAVILY_API_KEY or BRAVE_API_KEY.');
+  console.log('Search plans: ' + searchProviders.map(p => p.name).join(', '));
   // The free tier covers different models over time: take the first flash model whose search tool answers.
   if (!geminiModel) {
     const listed = await (await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } })).json();
