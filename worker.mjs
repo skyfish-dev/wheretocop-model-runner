@@ -343,9 +343,9 @@ if (process.argv.includes('--search')) {
     console.log('Flash models for this key: ' + names.join(', '));
     for (const name of names) {
       const probe = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + name + ':generateContent', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(60_000),
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(90_000),
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Say OK.' }] }] }),
-      });
+      }).catch(error => ({ ok: false, status: error.name }));
       console.log('  ' + name + ': HTTP ' + probe.status);
       if (probe.ok) { geminiModel = name; break; }
     }
