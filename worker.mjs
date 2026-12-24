@@ -25,7 +25,7 @@ const brands = ['supreme', 'stussy', 'nike', 'jordan', 'air jordan', 'adidas', '
 const collabs = [['supreme', 'the north face'], ['supreme', 'nike'], ['supreme', 'louis vuitton'], ['supreme', 'stone island'],
   ['supreme', 'mm6'], ['supreme', 'maison margiela'], ['supreme', 'umbro'], ['supreme', 'timberland'], ['supreme', 'vans'],
   ['supreme', 'comme des garcons'], ['supreme', 'burberry'], ['supreme', 'champion'], ['supreme', 'bape'],
-  ['stussy', 'nike'], ['stussy', 'dior'], ['stussy', 'our legacy'], ['nike', 'off-white'], ['nike', 'travis scott'],
+  ['supreme', 'stussy'], ['stussy', 'nike'], ['stussy', 'dior'], ['stussy', 'our legacy'], ['nike', 'off-white'], ['nike', 'travis scott'],
   ['jordan', 'travis scott'], ['air jordan', 'travis scott'], ['nike', 'sacai'], ['nike', 'fragment'], ['nike', 'corteiz'],
   ['nike', 'denim tears'], ['adidas', 'yeezy'], ['adidas', 'bape'], ['bape', 'kith'], ['palace', 'adidas'],
   ['palace', 'stone island'], ['denim tears', 'stussy'], ['corteiz', 'denim tears'], ['kith', 'new balance'],
