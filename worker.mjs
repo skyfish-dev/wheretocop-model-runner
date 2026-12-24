@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 const tasks = new Set(['kI65wUym76RhN9yat', 'mF7TaaJ1fyuoCtb4M']);
 const actors = new Set(['SYSstB9s4GBIIkiMw', 'Vw1EDApmqzgczTA1a']);
 const sellers = new Set(['yolo66', 'tiger-official', 'chaosmade', 'rockets-reps']);
-const completed = new Set(['SUCCEEDED', 'TIMED-OUT']);
+const completed = new Set(['SUCCEEDED', 'TIMED-OUT', 'FAILED']);
 const model = 'qwen3-vl:8b-instruct';
 const validId = value => /^[a-z\d]{10,25}$/i.test(value ?? '');
 const limit = Number(process.env.ALBUMS_PER_SELLER || 1);
@@ -320,7 +320,7 @@ for (const [seller, items] of queues) {
   }
 }
 if (process.env.PUBLISH === 'true' && Object.keys(modelResults).length) {
-  const response = await importerRequest({ eventType: resource.status === 'SUCCEEDED' ? 'ACTOR.RUN.SUCCEEDED' : 'ACTOR.RUN.TIMED_OUT', resource, modelResults });
+  const response = await importerRequest({ eventType: ({ SUCCEEDED: 'ACTOR.RUN.SUCCEEDED', 'TIMED-OUT': 'ACTOR.RUN.TIMED_OUT', FAILED: 'ACTOR.RUN.FAILED' })[resource.status], resource, modelResults });
   if (!response.ok) throw Error('Catalog importer returned HTTP ' + response.status);
   console.log('Importer response', await response.json());
 }
