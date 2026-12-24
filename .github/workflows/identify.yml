@@ -19,17 +19,55 @@ on:
         description: Maximum albums per seller
         type: number
         default: 1
+      rename:
+        description: Give full names to live listings titled only with a brand and style code
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: ${{ inputs.auth_only && 'auth-check' || 'album-identification' }}
+  group: ${{ inputs.auth_only && 'auth-check' || inputs.rename && 'rename' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
+  rename:
+    if: ${{ inputs.rename }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install image tools
+        run: npm install --no-save --no-package-lock sharp@0.34.5
+      - name: Start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh -o "$RUNNER_TEMP/install-ollama.sh"
+          sh "$RUNNER_TEMP/install-ollama.sh"
+          if ! curl -fsS http://127.0.0.1:11434/api/tags; then
+            nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          fi
+          for attempt in {1..25}; do
+            if curl -fsS http://127.0.0.1:11434/api/tags; then break; fi
+            sleep 1
+          done
+          ollama pull qwen3-vl:8b-instruct
+      - name: Name code-only listings
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: 16
+          PUBLISH: ${{ inputs.publish }}
+        run: node worker.mjs --rename
   identify:
+    if: ${{ !inputs.rename }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:

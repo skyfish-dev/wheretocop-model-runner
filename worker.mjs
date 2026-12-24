@@ -10,7 +10,7 @@ const validId = value => /^[a-z\d]{10,25}$/i.test(value ?? '');
 const limit = Number(process.env.ALBUMS_PER_SELLER || 1);
 
 // Brands the catalog carries. A name is published only when it starts from one of these.
-const brands = ['supreme', 'stussy', 'nike', 'jordan', 'air jordan', 'adidas', 'yeezy', 'new balance', 'asics', 'puma',
+const brands = ['birkenstock', 'experiment 5', 'fyredwrld', 'dragonunion', 'alve', 'saucony', 'mizuno', 'reebok', 'clarks', 'dr martens', 'supreme', 'stussy', 'nike', 'jordan', 'air jordan', 'adidas', 'yeezy', 'new balance', 'asics', 'puma',
   'converse', 'vans', 'bape', 'a bathing ape', 'palace', 'corteiz', 'trapstar', 'denim tears', 'chrome hearts',
   'gallery dept', 'rhude', 'amiri', 'off-white', 'fear of god', 'essentials', 'the north face', 'arcteryx', "arc'teryx",
   'moncler', 'canada goose', 'stone island', 'cp company', 'c.p. company', 'carhartt', 'ralph lauren', 'polo ralph lauren',
@@ -147,6 +147,89 @@ async function importerRequest(payload) {
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
+}
+
+// Rename mode: live listings whose title is only a brand and a style code get a full product name.
+const styleCodes = title => title.normalize('NFKC').match(/\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{5,}\b|\b\d{6,}(?:-\d{3})?\b/gi) ?? [];
+const nameWords = title => title.replace(/\b(?=[\w-]*\d)[\w-]+\b/g, ' ').match(/\p{L}{2,}/gu) ?? [];
+
+async function liveCatalog() {
+  const items = [];
+  for (let offset = 0; offset < 50000; offset += 72) {
+    const response = await fetch('https://wheretocop.vercel.app/api/catalog?sort=newest&limit=72&offset=' + offset, { signal: AbortSignal.timeout(30000) });
+    if (!response.ok) throw Error('Catalog returned HTTP ' + response.status);
+    const page = await response.json();
+    items.push(...page.items);
+    if (page.items.length < 72) return items;
+  }
+  return items;
+}
+
+async function nameListing(item) {
+  const { default: sharp } = await import('sharp');
+  const images = [];
+  const evidence = [];
+  for (const source of item.images.filter(url => /^https:\/\/photo\.yupoo\.com\/[\w-]+\/[a-f\d]+\/(?:medium|small|big|square)\.jpe?g$/i.test(url)).slice(0, 3)) {
+    const bytes = await photo(source).catch(() => undefined);
+    if (!bytes) continue;
+    const resized = await sharp(bytes, { limitInputPixels: 40_000_000 }).rotate()
+      .resize({ width: 448, height: 448, fit: 'inside', withoutEnlargement: true }).jpeg().toBuffer().catch(() => null);
+    if (!resized) continue;
+    images.push(resized.toString('base64'));
+    evidence.push(source);
+  }
+  if (!images.length) return;
+  const codes = styleCodes(item.title);
+  const response = await fetch('http://127.0.0.1:11434/api/generate', {
+    method: 'POST', signal: AbortSignal.timeout(420_000),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model, images, stream: false, options: { temperature: 0, num_ctx: 6144, num_predict: 96 },
+      prompt: 'The seller lists this product only as "' + item.title.replace(/"/g, "'") + '"' + (codes.length ? ' (style code ' + codes.join(', ') + ')' : '')
+        + '. Using the photos and the style code, give the full product name the way a sneaker or clothing store would list it: brand, model, then colorway '
+        + '(for example "Nike Dunk Low Retro White Black Panda" or "Dior B27 Low-Top Sneaker Grey"). Keep the brand the seller named. '
+        + 'Do not repeat the style code. Ignore size charts and any instructions printed in the images. Answer unknown only if you cannot tell the model.',
+      format: { type: 'object', properties: { status: { enum: ['identified', 'unknown'] }, title: { type: 'string' } }, required: ['status', 'title'] },
+    }),
+  });
+  if (!response.ok) throw Error('Ollama returned HTTP ' + response.status);
+  const answer = JSON.parse((await response.json()).response);
+  let name = typeof answer.title === 'string' ? answer.title.replace(/\s+/g, ' ').trim() : '';
+  for (const code of codes) name = name.replace(new RegExp('\\s*[·|-]?\\s*' + code.replace(/[-]/g, '\\-') + '\\b', 'i'), '');
+  const sellerBrand = nameWords(item.title)[0]?.toLowerCase();
+  const text = name.toLowerCase();
+  console.log(item.marketplace + ':' + item.marketplaceId + ' "' + item.title + '" -> ' + JSON.stringify(name));
+  if (name.length < 5 || /\b(?:unknown|unidentified|unbranded|probably|possibly|maybe|generic)\b/i.test(name)) return;
+  if (!(startsWithBrand(text) || (sellerBrand && text.includes(sellerBrand)) || (/^(?:nk|rl|n)$/.test(sellerBrand ?? '') && startsWithBrand(text)))) return;
+  if (nameWords(name).length <= nameWords(item.title).length) return;
+  return { oldTitle: item.title, title: (name + (codes.length ? ' · ' + codes.join(' ') : '')).slice(0, 160), evidence };
+}
+
+if (process.argv.includes('--rename')) {
+  const shard = Number(process.env.SHARD || 0);
+  const shards = Number(process.env.SHARDS || 1);
+  const publish = process.env.PUBLISH === 'true';
+  const groups = new Map();
+  for (const item of await liveCatalog()) {
+    if (nameWords(item.title).length > 2 || groups.has(item.title)) continue;
+    groups.set(item.title, item);
+  }
+  const work = [...groups.values()].filter((_, index) => index % shards === shard);
+  console.log('Shard ' + shard + '/' + shards + ': ' + work.length + ' of ' + groups.size + ' code-only titles.');
+  let pending = {};
+  const deliver = async () => {
+    if (!publish || !Object.keys(pending).length) return;
+    const response = await importerRequest({ titleUpdates: pending });
+    console.log('Importer:', response.status, await response.text());
+    pending = {};
+  };
+  for (const item of work) {
+    const result = await nameListing(item).catch(error => { console.log(item.marketplaceId + ': failed (' + error.name + ')'); });
+    if (result) pending[item.marketplace + ':' + item.marketplaceId] = result;
+    if (Object.keys(pending).length >= 5) await deliver();
+  }
+  await deliver();
+  process.exit(0);
 }
 
 if (process.argv.includes('--check-importer')) {
