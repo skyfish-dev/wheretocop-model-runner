@@ -1,6 +1,37 @@
 [
-  { "key": "weidian:7854573478", "oldTitle": "New Balance 2002 9060 Grey Suede", "title": "New Balance 2002 Grey Suede" },
-  { "key": "weidian:7851582557", "oldTitle": "New Balance NB 9060 Silver White · M1906AF", "title": "New Balance 1906 Silver White · M1906AF" },
-  { "key": "weidian:7854089072", "oldTitle": "New Balance 1000 1 9060 Black White · 170036", "title": "New Balance 1000 Black White · 170036" },
-  { "key": "weidian:7854156168", "oldTitle": "New Balance 1000 9060 Black Grey Pink · 113432", "title": "New Balance 1000 Black Grey Pink · 113432" }
+  {
+    "key": "weidian:7854573478",
+    "oldTitle": "New Balance 2002 9060 Grey Suede",
+    "title": "New Balance 2002 Grey Suede"
+  },
+  {
+    "key": "weidian:7851582557",
+    "oldTitle": "New Balance NB 9060 Silver White · M1906AF",
+    "title": "New Balance 1906 Silver White · M1906AF"
+  },
+  {
+    "key": "weidian:7854089072",
+    "oldTitle": "New Balance 1000 1 9060 Black White · 170036",
+    "title": "New Balance 1000 Black White · 170036"
+  },
+  {
+    "key": "weidian:7854156168",
+    "oldTitle": "New Balance 1000 9060 Black Grey Pink · 113432",
+    "title": "New Balance 1000 Black Grey Pink · 113432"
+  },
+  {
+    "key": "weidian:7851645831",
+    "oldTitle": "New Balance Vazee Black White · U2000EA",
+    "title": "New Balance 2000 Black White · U2000EA"
+  },
+  {
+    "key": "weidian:7854612498",
+    "oldTitle": "New Balance Vazee Black White · U2000EA",
+    "title": "New Balance 2000 Black White · U2000EA"
+  },
+  {
+    "key": "weidian:7854588880",
+    "oldTitle": "New Balance Vazee Black White · U2000EA",
+    "title": "New Balance 2000 Black White · U2000EA"
+  }
 ]
