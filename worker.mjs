@@ -297,7 +297,15 @@ if (process.argv.includes('--search')) {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(60_000),
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'What sneaker has style code 1203A739-401? One line.' }] }], tools: [{ google_search: {} }] }),
       });
-      console.log('  ' + name + ': HTTP ' + probe.status);
+      let plain = '';
+      if (!probe.ok) {
+        const bare = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + name + ':generateContent', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(60_000),
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Say OK.' }] }] }),
+        });
+        plain = ', without search HTTP ' + bare.status + (bare.ok ? '' : ' ' + (await bare.text()).replace(/\s+/g, ' ').slice(0, 160));
+      }
+      console.log('  ' + name + ': HTTP ' + probe.status + plain);
       if (probe.ok) { geminiModel = name; break; }
     }
     if (!geminiModel) throw Error('No Gemini model with search is available on this key\'s free tier.');
