@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       search:
-        description: Look style codes up on Google (Gemini) and use the exact retail names
+        description: Look style codes up (Tavily search + Gemini) and use the exact retail names
         type: boolean
         default: false
 
@@ -72,9 +72,10 @@ jobs:
       - name: Name listings from their style codes
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           PUBLISH: ${{ inputs.publish }}
           SEARCH_LIMIT: ${{ inputs.albums_per_seller > 1 && inputs.albums_per_seller || 1000 }}
-        run: node worker.mjs ${{ inputs.albums_per_seller == 99 && '--probe' || '--search' }}
+        run: node worker.mjs --search
       - name: Remember searched titles
         if: ${{ always() && inputs.publish }}
         uses: actions/cache/save@v4
