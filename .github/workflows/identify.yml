@@ -27,13 +27,17 @@ on:
         description: Give full names to live listings titled only with a brand and style code
         type: boolean
         default: false
+      search:
+        description: Look style codes up on Google (Gemini) and use the exact retail names
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: ${{ inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.rename && 'rename' || 'album-identification' }}
+  group: ${{ inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
@@ -48,8 +52,37 @@ jobs:
           node-version: '22'
       - name: Apply reviewed title fixes
         run: node worker.mjs --corrections
+  search:
+    if: ${{ inputs.search && !inputs.corrections }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install image tools
+        run: npm install --no-save --no-package-lock sharp@0.34.5
+      - name: Restore searched titles
+        uses: actions/cache/restore@v4
+        with:
+          path: searched.json
+          key: searched-${{ github.run_id }}
+          restore-keys: searched-
+      - name: Name listings from their style codes
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+          SEARCH_LIMIT: ${{ inputs.albums_per_seller > 1 && inputs.albums_per_seller || 1000 }}
+        run: node worker.mjs --search
+      - name: Remember searched titles
+        if: ${{ always() && inputs.publish }}
+        uses: actions/cache/save@v4
+        with:
+          path: searched.json
+          key: searched-${{ github.run_id }}
   rename:
-    if: ${{ inputs.rename && !inputs.corrections }}
+    if: ${{ inputs.rename && !inputs.corrections && !inputs.search }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -82,7 +115,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: node worker.mjs --rename
   identify:
-    if: ${{ !inputs.rename && !inputs.corrections }}
+    if: ${{ !inputs.rename && !inputs.corrections && !inputs.search }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
