@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 
-const task = 'mF7TaaJ1fyuoCtb4M';
-const actor = 'Vw1EDApmqzgczTA1a';
+// The private crawler and its task; the public actor's last runs are still accepted.
+const tasks = new Set(['kI65wUym76RhN9yat', 'mF7TaaJ1fyuoCtb4M']);
+const actors = new Set(['SYSstB9s4GBIIkiMw', 'Vw1EDApmqzgczTA1a']);
 const sellers = new Set(['yolo66', 'tiger-official', 'chaosmade', 'rockets-reps']);
 const completed = new Set(['SUCCEEDED', 'TIMED-OUT']);
 const model = 'qwen3-vl:8b-instruct';
@@ -165,8 +166,8 @@ if (process.env.PUBLISH === 'true' && ['READY', 'RUNNING'].includes(resource?.st
   console.log('The latest catalog crawl is still running; models will be identified after it finishes.');
   process.exit(0);
 }
-if (resource?.actId !== actor || !validId(resource.defaultDatasetId)
-  || (process.env.PUBLISH === 'true' && (resource.actorTaskId !== task || !completed.has(resource.status)))) {
+if (!actors.has(resource?.actId) || !validId(resource.defaultDatasetId)
+  || (process.env.PUBLISH === 'true' && (!tasks.has(resource.actorTaskId) || !completed.has(resource.status)))) {
   throw Error('Expected a matching catalog run, completed for publication.');
 }
 
