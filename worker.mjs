@@ -261,7 +261,7 @@ async function searchName(item, key) {
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({ contents: [{ role: 'user', parts }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } }),
   });
-  if (response.status === 429) return { limited: true };
+  if (response.status === 429) { console.log('Gemini 429: ' + (await response.text()).replace(/\s+/g, ' ').slice(0, 600)); return { limited: true }; }
   if (!response.ok) throw Error('Gemini returned HTTP ' + response.status + ' ' + (await response.text()).slice(0, 200));
   const result = await response.json();
   const candidate = result.candidates?.[0];
