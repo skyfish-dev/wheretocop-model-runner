@@ -2,6 +2,7 @@ name: Identify album models
 on:
   schedule:
     - cron: '30 3 * * 1'
+    - cron: '0 6 * * *'
   workflow_dispatch:
     inputs:
       run_id:
@@ -37,7 +38,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: ${{ inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
+  group: ${{ github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
@@ -53,7 +54,7 @@ jobs:
       - name: Apply reviewed title fixes
         run: node worker.mjs --corrections
   search:
-    if: ${{ inputs.search && !inputs.corrections }}
+    if: ${{ (inputs.search && !inputs.corrections) || github.event.schedule == '0 6 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
@@ -76,11 +77,11 @@ jobs:
           SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
-          PUBLISH: ${{ inputs.publish }}
+          PUBLISH: ${{ inputs.publish || github.event_name == 'schedule' }}
           SEARCH_LIMIT: ${{ inputs.albums_per_seller > 1 && inputs.albums_per_seller || 1000 }}
         run: node worker.mjs --search
       - name: Remember searched titles
-        if: ${{ always() && inputs.publish }}
+        if: ${{ always() && (inputs.publish || github.event_name == 'schedule') }}
         uses: actions/cache/save@v4
         with:
           path: searched.json
@@ -119,7 +120,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: node worker.mjs --rename
   identify:
-    if: ${{ !inputs.rename && !inputs.corrections && !inputs.search }}
+    if: ${{ !inputs.rename && !inputs.corrections && !inputs.search && github.event.schedule != '0 6 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
