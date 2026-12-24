@@ -22,7 +22,14 @@ const brands = ['birkenstock', 'experiment 5', 'fyredwrld', 'dragonunion', 'alve
   'ami paris', 'kenzo', 'casablanca', 'cole buxton', 'cactus jack', 'travis scott', 'sp5der', 'godspeed', 'chaosmade',
   'balmain', 'versace', 'fendi', 'hermes', 'valentino', 'alexander mcqueen', 'golden goose', 'timberland', 'ugg', 'crocs',
   'salomon', 'hoka', 'on running', 'mihara yasuhiro', 'onitsuka tiger', 'ader error', 'we11done', 'number nine',
-  'undercover', 'comme des garcons', 'cdg', 'wtaps', 'neighborhood', 'sacai', 'fragment', 'patagonia', 'oakley'];
+  'undercover', 'comme des garcons', 'cdg', 'wtaps', 'neighborhood', 'sacai', 'fragment', 'patagonia', 'oakley',
+  'calvin klein', 'palm angels', 'lanvin', 'who decides war', 'warren lotas', 'anti social social club', 'assc', 'thug club',
+  'ih nom uh nit', 'adwysd', 'drama call', 'house of errors', 'saint michael', 'carhartt wip', 'a-cold-wall', 'mastermind',
+  'philipp plein', 'dsquared2', 'diesel', 'tommy hilfiger', 'hugo boss', 'nautica', 'columbia', 'the north face purple label',
+  'gap', 'levis', "levi's", 'dickies', 'carsicko', 'derschutze', 'protect ldn', 'enfants riches deprimes', 'erd', 'vlone',
+  'bad son', 'unknown london', 'nahmias', 'sp5der worldwide', 'billionaire boys club', 'icecream', 'madhappy', 'stray rats',
+  'mertra', 'jaded london', 'givenchy', 'miu miu', 'marni', 'jacquemus', 'moschino', 'off white', 'arc teryx', 'ralph',
+  'chrome hearts', 'cpfm', 'cactus plant flea market', 'pleasures', 'ksubi', 'purple brand', 'amiri', 'boss'];
 // Collaborations that exist; any other "A x B" between catalog brands is treated as a guess.
 const collabs = [['supreme', 'the north face'], ['supreme', 'nike'], ['supreme', 'louis vuitton'], ['supreme', 'stone island'],
   ['supreme', 'mm6'], ['supreme', 'maison margiela'], ['supreme', 'umbro'], ['supreme', 'timberland'], ['supreme', 'vans'],
@@ -550,7 +557,8 @@ async function cloudIdentify(item, cloudModel) {
     const text = String(json.choices?.[0]?.message?.content ?? '');
     let answer;
     try { answer = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? ''); } catch { answer = {}; }
-    const title = typeof answer.title === 'string' ? answer.title.replace(/\s+/g, ' ').trim() : '';
+    const title = typeof answer.title === 'string' ? answer.title.normalize('NFKC').replace(/\s+[-–—]\s+|,\s*/g, ' ')
+      .replace(/(\p{L})\s*\/\s*(\p{L})/gu, '$1 $2').replace(/\s+/g, ' ').trim() : '';
     if (process.env.PUBLISH !== 'true') console.log(item.key + ': ' + JSON.stringify(answer) + ' ' + evidence[0]);
     if (answer.status !== 'unknown' && title.length >= 5 && title.length <= 160 && acceptableTitle(title)) return { title, evidence, model: cloudModel };
     return null;
