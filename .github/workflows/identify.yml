@@ -40,18 +40,30 @@ on:
         description: Price saved storefront listings so they go public
         type: boolean
         default: false
+      cloud:
+        description: Name code-only albums from their photos with a paid vision model (Yunqiao)
+        type: boolean
+        default: false
+      cloud_model:
+        description: Vision model for cloud naming
+        type: string
+        default: gpt-6-luna
+      cloud_sellers:
+        description: Sellers for cloud naming (comma-separated)
+        type: string
+        default: rockets-reps
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: ${{ (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
+  group: ${{ inputs.cloud && 'cloud' || (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
   corrections:
-    if: ${{ inputs.corrections }}
+    if: ${{ inputs.corrections && !inputs.cloud }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -62,7 +74,7 @@ jobs:
       - name: Apply reviewed title fixes
         run: node worker.mjs --corrections
   upkeep:
-    if: ${{ inputs.reimport || inputs.price }}
+    if: ${{ !inputs.cloud && (inputs.reimport || inputs.price) }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -75,7 +87,7 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
         run: node worker.mjs ${{ inputs.reimport && '--reimport' || '--price' }}
   search:
-    if: ${{ (inputs.search && !inputs.corrections && !inputs.reimport && !inputs.price) || github.event.schedule == '0 6 * * *' }}
+    if: ${{ (inputs.search && !inputs.cloud && !inputs.corrections && !inputs.reimport && !inputs.price) || github.event.schedule == '0 6 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
@@ -108,7 +120,7 @@ jobs:
           path: searched.json
           key: searched-${{ github.run_id }}
   rename:
-    if: ${{ inputs.rename && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price }}
+    if: ${{ inputs.rename && !inputs.cloud && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -141,7 +153,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: node worker.mjs --rename
   identify:
-    if: ${{ !inputs.rename && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price && github.event.schedule != '0 6 * * *' }}
+    if: ${{ !inputs.cloud && !inputs.rename && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price && github.event.schedule != '0 6 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -174,3 +186,36 @@ jobs:
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
           ALBUMS_PER_SELLER: ${{ inputs.albums_per_seller || 4 }}
         run: node worker.mjs
+  cloud:
+    if: ${{ inputs.cloud }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install image tools
+        run: npm install --no-save --no-package-lock sharp@0.34.5
+      - name: Restore named albums
+        uses: actions/cache/restore@v4
+        with:
+          path: cloud-done.json
+          key: cloud-done-${{ github.run_id }}
+          restore-keys: cloud-done-
+      - name: Name albums from photos
+        env:
+          YUNQIAO_API_KEY: ${{ secrets.YUNQIAO_API_KEY }}
+          RUN_ID: ${{ inputs.run_id }}
+          PUBLISH: ${{ inputs.publish }}
+          CLOUD_MODEL: ${{ inputs.cloud_model }}
+          CLOUD_SELLERS: ${{ inputs.cloud_sellers }}
+          CLOUD_ALBUMS: ${{ inputs.albums_per_seller }}
+          MAX_USD: '5'
+        run: node worker.mjs --cloud
+      - name: Remember named albums
+        if: ${{ always() && inputs.publish }}
+        uses: actions/cache/save@v4
+        with:
+          path: cloud-done.json
+          key: cloud-done-${{ github.run_id }}
