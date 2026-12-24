@@ -74,7 +74,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PUBLISH: ${{ inputs.publish }}
           SEARCH_LIMIT: ${{ inputs.albums_per_seller > 1 && inputs.albums_per_seller || 1000 }}
-        run: node worker.mjs --search
+        run: node worker.mjs ${{ inputs.albums_per_seller == 99 && '--probe' || '--search' }}
       - name: Remember searched titles
         if: ${{ always() && inputs.publish }}
         uses: actions/cache/save@v4

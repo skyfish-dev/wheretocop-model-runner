@@ -282,6 +282,22 @@ async function searchName(item, key) {
   return { update: { oldTitle: item.title, title, evidence }, source: answer.source, sources };
 }
 
+if (process.argv.includes('--probe')) {
+  const key = process.env.GEMINI_API_KEY;
+  const code = '1203A739-401';
+  for (const url of ['https://html.duckduckgo.com/html/?q=' + code, 'https://www.bing.com/search?q=' + code, 'https://www.google.com/search?q=' + code,
+    'https://www.ebay.com/sch/i.html?_nkw=' + code, 'https://www.goat.com/search?query=' + code, 'https://stockx.com/search?s=' + code]) {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(90_000),
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Open ' + url + ' and give the exact product name for style code ' + code + ' as listed there, or say NOT FOUND if the page has no listing for it. One line.' }] }], tools: [{ url_context: {} }] }),
+    });
+    const j = await r.json().catch(() => ({}));
+    const meta = j.candidates?.[0]?.urlContextMetadata?.urlMetadata?.map(m => m.urlRetrievalStatus).join(',');
+    console.log('PROBE ' + url + ' -> HTTP ' + r.status + ' [' + meta + '] ' + JSON.stringify((j.candidates?.[0]?.content?.parts ?? []).map(p => p.text).join('') || j.error?.message || '').slice(0, 200));
+  }
+  process.exit(0);
+}
+
 if (process.argv.includes('--search')) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw Error('Add the GEMINI_API_KEY repository secret (free at aistudio.google.com/apikey).');
