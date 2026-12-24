@@ -19,6 +19,10 @@ on:
         description: Maximum albums per seller
         type: number
         default: 1
+      corrections:
+        description: Apply the reviewed title fixes in corrections.json
+        type: boolean
+        default: false
       rename:
         description: Give full names to live listings titled only with a brand and style code
         type: boolean
@@ -29,12 +33,23 @@ permissions:
   id-token: write
 
 concurrency:
-  group: ${{ inputs.auth_only && 'auth-check' || inputs.rename && 'rename' || 'album-identification' }}
+  group: ${{ inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.rename && 'rename' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
+  corrections:
+    if: ${{ inputs.corrections }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply reviewed title fixes
+        run: node worker.mjs --corrections
   rename:
-    if: ${{ inputs.rename }}
+    if: ${{ inputs.rename && !inputs.corrections }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -67,7 +82,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: node worker.mjs --rename
   identify:
-    if: ${{ !inputs.rename }}
+    if: ${{ !inputs.rename && !inputs.corrections }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:

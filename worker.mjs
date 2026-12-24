@@ -212,7 +212,8 @@ async function nameListing(item) {
   if (!nameWords(seller).length && brand && !vague.test(brand)) name = brand + (seller ? ' ' + seller : '');
   if (lineName && !has(name, lineName)) {
     // Keep the seller's model numbers ("9060", "1906L") next to the model line the photos show.
-    const line = lineName.split(' ').filter(word => !has(name, word)).join(' ');
+    const sellerHasNumber = /\d/.test(seller);
+    const line = lineName.split(' ').filter(word => !has(name, word) && !(sellerHasNumber && /\d/.test(word))).join(' ');
     if (line) name += ' ' + line;
   }
   if (colorway && !has(name, colorway)) name += ' ' + colorway;
@@ -246,6 +247,24 @@ if (process.argv.includes('--rename')) {
     if (Object.keys(pending).length >= 5) await deliver();
   }
   await deliver();
+  process.exit(0);
+}
+
+// Corrections: reviewed fixes for names the model got wrong, applied through the same checked importer route.
+if (process.argv.includes('--corrections')) {
+  const fixes = JSON.parse((await import('node:fs')).readFileSync(new URL('./corrections.json', import.meta.url), 'utf8'));
+  const response = await fetch('https://wheretocop.vercel.app/api/catalog?ids=' + fixes.map(fix => fix.key).join(','), { signal: AbortSignal.timeout(30000) });
+  const listings = new Map((await response.json()).items.map(item => [item.marketplace + ':' + item.marketplaceId, item]));
+  const titleUpdates = {};
+  for (const fix of fixes) {
+    const item = listings.get(fix.key);
+    if (!item || item.title !== fix.oldTitle) { console.log(fix.key + ': skipped (current title is ' + JSON.stringify(item?.title) + ')'); continue; }
+    titleUpdates[fix.key] = { oldTitle: fix.oldTitle, title: fix.title, evidence: item.images.slice(0, 1) };
+  }
+  if (Object.keys(titleUpdates).length) {
+    const result = await importerRequest({ titleUpdates });
+    console.log('Importer:', result.status, await result.text());
+  }
   process.exit(0);
 }
 
