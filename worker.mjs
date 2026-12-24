@@ -367,6 +367,34 @@ async function searchName(item, key) {
   return { update: { oldTitle: item.title, title, evidence }, source: answer.source };
 }
 
+// Re-import a finished crawl in full (new link rules, fixes), then price every saved storefront listing.
+if (process.argv.includes('--reimport') || process.argv.includes('--price')) {
+  if (process.argv.includes('--reimport')) {
+    const runId = process.env.RUN_ID?.trim() || (await apify('key-value-stores/ZFXjWdZYkLlQuHAzc/records/LATEST_CATALOG_RUN')).id;
+    if (!validId(runId)) throw Error('Invalid Apify run ID.');
+    const resource = (await apify('actor-runs/' + runId)).data;
+    const eventType = ({ SUCCEEDED: 'ACTOR.RUN.SUCCEEDED', 'TIMED-OUT': 'ACTOR.RUN.TIMED_OUT', FAILED: 'ACTOR.RUN.FAILED' })[resource?.status];
+    if (!eventType) throw Error('Run ' + runId + ' has not finished (' + resource?.status + ').');
+    const response = await importerRequest({ eventType, resource, fullImport: true });
+    console.log('Re-import of ' + runId + ':', response.status, await response.text());
+  }
+  let next = null;
+  let total = 0;
+  const until = Date.now() + 320 * 60_000;
+  for (let call = 1; Date.now() < until; call++) {
+    const response = await importerRequest({ pricePass: { after: next } });
+    if (!response.ok) { console.log('Price pass HTTP ' + response.status + ': ' + await response.text()); await new Promise(r => setTimeout(r, 30_000)); continue; }
+    const result = await response.json();
+    total += result.priced;
+    console.log('Pass ' + call + ': priced ' + result.priced + ' of ' + result.checked + ' (total ' + total + ')' + (result.blocked ? ', Weidian is limiting requests' : ''));
+    if (result.done) break;
+    if (result.blocked) await new Promise(r => setTimeout(r, 120_000));
+    next = result.next;
+  }
+  console.log('Priced ' + total + ' listings.');
+  process.exit(0);
+}
+
 if (process.argv.includes('--search')) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw Error('Add the GEMINI_API_KEY repository secret (free at aistudio.google.com/apikey).');

@@ -32,13 +32,21 @@ on:
         description: Look style codes up (free search APIs + Gemini) and use the exact retail names
         type: boolean
         default: false
+      reimport:
+        description: Re-import a finished crawl in full (run_id, or the latest), then price listings
+        type: boolean
+        default: false
+      price:
+        description: Price saved storefront listings so they go public
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: ${{ github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
+  group: ${{ (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
@@ -53,8 +61,21 @@ jobs:
           node-version: '22'
       - name: Apply reviewed title fixes
         run: node worker.mjs --corrections
+  upkeep:
+    if: ${{ inputs.reimport || inputs.price }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Re-import and price the catalog
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+        run: node worker.mjs ${{ inputs.reimport && '--reimport' || '--price' }}
   search:
-    if: ${{ (inputs.search && !inputs.corrections) || github.event.schedule == '0 6 * * *' }}
+    if: ${{ (inputs.search && !inputs.corrections && !inputs.reimport && !inputs.price) || github.event.schedule == '0 6 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
@@ -87,7 +108,7 @@ jobs:
           path: searched.json
           key: searched-${{ github.run_id }}
   rename:
-    if: ${{ inputs.rename && !inputs.corrections && !inputs.search }}
+    if: ${{ inputs.rename && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -120,7 +141,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: node worker.mjs --rename
   identify:
-    if: ${{ !inputs.rename && !inputs.corrections && !inputs.search && github.event.schedule != '0 6 * * *' }}
+    if: ${{ !inputs.rename && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price && github.event.schedule != '0 6 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
