@@ -229,11 +229,13 @@ if (process.argv.includes('--rename')) {
   const publish = process.env.PUBLISH === 'true';
   const groups = new Map();
   for (const item of await liveCatalog()) {
-    if (groups.has(item.title) || !nameWords(item.title).every(word => fillerWords.has(word.toLowerCase()))) continue;
+    // Weak names: only filler words ("DIOR · KCK528OLF"), or two words at most ("ASICS GEL-NYC · 1203A739-401") with no colorway.
+    const words = nameWords(item.title);
+    if (groups.has(item.title) || !(words.every(word => fillerWords.has(word.toLowerCase())) || (words.length <= 2 && styleCodes(item.title).length))) continue;
     groups.set(item.title, item);
   }
   const work = [...groups.values()].filter((_, index) => index % shards === shard);
-  console.log('Shard ' + shard + '/' + shards + ': ' + work.length + ' of ' + groups.size + ' code-only titles.');
+  console.log('Shard ' + shard + '/' + shards + ': ' + work.length + ' of ' + groups.size + ' weakly named titles.');
   let pending = {};
   const deliver = async () => {
     if (!publish || !Object.keys(pending).length) return;
