@@ -587,6 +587,40 @@ if (process.argv.includes('--cloud') && process.env.CLOUD_PROBE === 'true') {
   }
   process.exit(0);
 }
+// Cloud renaming: live listings whose seller titles are shorthand ("Gats(Taupe )", "BLCG tab zip hoodie") get a
+// full name from their photos, sent through the importer's checked rename route (the old title must still match).
+if (process.argv.includes('--cloud-rename')) {
+  const cloudModel = process.env.CLOUD_MODEL || 'gpt-6-luna';
+  const maxUsd = Number(process.env.MAX_USD || 1);
+  const only = (process.env.CLOUD_SELLERS || 'mvt-shop01').split(',').map(value => value.trim()).filter(Boolean);
+  const ofSeller = item => only.some(seller => item.images?.some(url => url.startsWith('https://photo.yupoo.com/' + seller + '/')));
+  const work = (await liveCatalog()).filter(ofSeller);
+  console.log(work.length + ' live listings from ' + only.join(', ') + ' to rename with ' + cloudModel + ' (cap ' + maxUsd + ' USD)');
+  let pending = {}, renamed = 0, tried = 0;
+  const deliver = async () => {
+    if (process.env.PUBLISH !== 'true' || !Object.keys(pending).length) return;
+    const batch = pending; pending = {};
+    const response = await importerRequest({ titleUpdates: batch });
+    console.log('Importer: HTTP ' + response.status + ' ' + (await response.text()).slice(0, 400));
+  };
+  const queue = [...work];
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (queue.length && cloudSpent < maxUsd) {
+      const item = queue.shift();
+      const result = await cloudIdentify({ key: item.marketplace + ':' + item.marketplaceId, photos: item.images }, cloudModel)
+        .catch(error => { console.log(item.marketplaceId + ': failed (' + error.message + ')'); });
+      tried++;
+      if (!result?.title || result.title === item.title) continue;
+      renamed++;
+      console.log(JSON.stringify(item.title) + ' -> ' + JSON.stringify(result.title));
+      pending[item.marketplace + ':' + item.marketplaceId] = { oldTitle: item.title, title: result.title, evidence: result.evidence };
+      if (Object.keys(pending).length >= 50) await deliver();
+    }
+  }));
+  await deliver();
+  console.log('Done: ' + tried + ' tried, ' + renamed + ' named, about ' + cloudSpent.toFixed(3) + ' USD spent');
+  process.exit(0);
+}
 if (process.argv.includes('--cloud')) {
   const cloudModel = process.env.CLOUD_MODEL || 'gpt-6-luna';
   const maxUsd = Number(process.env.MAX_USD || 5);

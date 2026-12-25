@@ -44,6 +44,10 @@ on:
         description: Name code-only albums from their photos with a paid vision model (Yunqiao)
         type: boolean
         default: false
+      cloud_rename:
+        description: Rename live listings with shorthand titles from their photos (cloud_sellers, e.g. mvt-shop01)
+        type: boolean
+        default: false
       cloud_model:
         description: Vision model for cloud naming
         type: string
@@ -59,12 +63,12 @@ permissions:
   actions: write
 
 concurrency:
-  group: ${{ inputs.cloud && 'cloud' || (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
+  group: ${{ inputs.cloud && 'cloud' || inputs.cloud_rename && 'cloud-rename' || (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
   corrections:
-    if: ${{ inputs.corrections && !inputs.cloud }}
+    if: ${{ !inputs.cloud_rename && inputs.corrections && !inputs.cloud }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -75,7 +79,7 @@ jobs:
       - name: Apply reviewed title fixes
         run: node worker.mjs --corrections
   upkeep:
-    if: ${{ !inputs.cloud && (inputs.reimport || inputs.price) }}
+    if: ${{ !inputs.cloud_rename && !inputs.cloud && (inputs.reimport || inputs.price) }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -88,7 +92,7 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
         run: node worker.mjs ${{ inputs.reimport && '--reimport' || '--price' }}
   search:
-    if: ${{ (inputs.search && !inputs.cloud && !inputs.corrections && !inputs.reimport && !inputs.price) || github.event.schedule == '0 6 * * *' }}
+    if: ${{ (!inputs.cloud_rename && inputs.search && !inputs.cloud && !inputs.corrections && !inputs.reimport && !inputs.price) || github.event.schedule == '0 6 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
@@ -121,7 +125,7 @@ jobs:
           path: searched.json
           key: searched-${{ github.run_id }}
   rename:
-    if: ${{ inputs.rename && !inputs.cloud && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price }}
+    if: ${{ !inputs.cloud_rename && inputs.rename && !inputs.cloud && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -154,7 +158,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: node worker.mjs --rename
   identify:
-    if: ${{ !inputs.cloud && !inputs.rename && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price && github.event.schedule != '0 6 * * *' }}
+    if: ${{ !inputs.cloud_rename && !inputs.cloud && !inputs.rename && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price && github.event.schedule != '0 6 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -232,3 +236,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=${{ inputs.cloud_model }} -f albums_per_seller=${{ inputs.albums_per_seller }} -f cloud_sellers=${{ inputs.cloud_sellers }}
+  cloud-rename:
+    if: ${{ inputs.cloud_rename && !inputs.cloud }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install image tools
+        run: npm install --no-save --no-package-lock sharp@0.34.5
+      - name: Rename listings from photos
+        env:
+          YUNQIAO_API_KEY: ${{ secrets.YUNQIAO_API_KEY }}
+          YUNQIAO_GPT_KEY: ${{ secrets.YUNQIAO_GPT_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+          CLOUD_MODEL: ${{ inputs.cloud_model }}
+          CLOUD_SELLERS: ${{ inputs.cloud_sellers }}
+          MAX_USD: '1'
+        run: node worker.mjs --cloud-rename
