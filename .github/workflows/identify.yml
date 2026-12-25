@@ -239,7 +239,7 @@ jobs:
   cloud-rename:
     if: ${{ inputs.cloud_rename && !inputs.cloud }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -254,5 +254,5 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
           CLOUD_MODEL: ${{ inputs.cloud_model }}
           CLOUD_SELLERS: ${{ inputs.cloud_sellers }}
-          MAX_USD: '1'
+          MAX_USD: '3'
         run: node worker.mjs --cloud-rename
