@@ -56,6 +56,7 @@ on:
 permissions:
   contents: read
   id-token: write
+  actions: write
 
 concurrency:
   group: ${{ inputs.cloud && 'cloud' || (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
@@ -200,10 +201,13 @@ jobs:
       - name: Restore named albums
         uses: actions/cache/restore@v4
         with:
-          path: cloud-done.json
+          path: |
+            cloud-done.json
+            cloud-spent.json
           key: cloud-done-${{ github.run_id }}
           restore-keys: cloud-done-
       - name: Name albums from photos
+        id: name
         env:
           YUNQIAO_API_KEY: ${{ secrets.YUNQIAO_API_KEY }}
           YUNQIAO_GPT_KEY: ${{ secrets.YUNQIAO_GPT_KEY }}
@@ -212,12 +216,19 @@ jobs:
           CLOUD_MODEL: ${{ inputs.cloud_model }}
           CLOUD_SELLERS: ${{ inputs.cloud_sellers }}
           CLOUD_ALBUMS: ${{ inputs.albums_per_seller }}
-          MAX_USD: '5'
+          MAX_USD: '12'
           CLOUD_PROBE: ${{ inputs.auth_only }}
         run: node worker.mjs --cloud
       - name: Remember named albums
         if: ${{ always() && inputs.publish }}
         uses: actions/cache/save@v4
         with:
-          path: cloud-done.json
+          path: |
+            cloud-done.json
+            cloud-spent.json
           key: cloud-done-${{ github.run_id }}
+      - name: Continue in a new run
+        if: ${{ inputs.publish && steps.name.outputs.more == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=${{ inputs.cloud_model }} -f albums_per_seller=${{ inputs.albums_per_seller }} -f cloud_sellers=${{ inputs.cloud_sellers }}
