@@ -598,7 +598,7 @@ if (process.argv.includes('--cloud-rename')) {
   // YOLO listings are renamed only while they still carry the seller's raw form ("310Y【Long-Sleeve Batch】ODSY-2000 ...").
   // MVT and Baymax titles are shorthand throughout ("Gats(Taupe )", "SU* lock"), so all of theirs are renamed; for
   // other sellers only titles still in the seller's raw form (Chinese words, YOLO's "【... Batch】").
-  const everyTitle = new Set(['mvt-shop01', 'baymaxsocks']);
+  const everyTitle = new Set((process.env.RENAME_EVERY || '').split(',').map(value => value.trim()).filter(Boolean));
   const sellerOf = item => only.find(seller => item.images?.some(url => url.startsWith('https://photo.yupoo.com/' + seller + '/')));
   const raw = item => everyTitle.has(sellerOf(item)) || /【|Batch|\p{Script=Han}/iu.test(item.title);
   const work = (await liveCatalog()).filter(item => ofSeller(item) && raw(item));
