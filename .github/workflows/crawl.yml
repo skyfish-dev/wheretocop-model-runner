@@ -67,7 +67,15 @@ jobs:
         env:
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
           CRAWL_MINUTES: ${{ inputs.minutes || 320 }}
-        run: node crawl.mjs ${{ matrix.seller }}
+        # Long crawls grow in memory (the Apify actor restarted itself for the same reason). Progress is on disk, so a
+        # crashed crawl restarts and resumes where it stopped, within the same time limit.
+        run: |
+          export CRAWL_DEADLINE=$(( $(date +%s) * 1000 + ${CRAWL_MINUTES} * 60000 ))
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            node --max-old-space-size=5000 crawl.mjs ${{ matrix.seller }} && exit 0
+            echo "Crawl stopped (attempt $attempt); resuming from saved progress"
+            [ $(( $(date +%s) * 1000 )) -lt $CRAWL_DEADLINE ] || exit 0
+          done
       - name: Save crawl progress
         if: always()
         uses: actions/cache/save@v4

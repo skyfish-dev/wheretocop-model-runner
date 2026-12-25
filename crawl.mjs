@@ -34,7 +34,7 @@ const coverage = keyValues('coverage');
 await coverage.setValue('COMPLETED_ALBUMS', known);
 console.log(seller + ': ' + known.length + ' albums already known');
 
-const rows = existsSync(rowsFile) ? readFileSync(rowsFile, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
+const rows = existsSync(rowsFile) ? readFileSync(rowsFile, 'utf8').split('\n').flatMap(line => { try { return line ? [JSON.parse(line)] : []; } catch { return []; } }) : [];
 let delivered = readJson(deliveredFile, 0);
 const observedAt = new Date().toISOString();
 const crawlId = (process.env.GITHUB_RUN_ID || 'local') + '-' + seller;
@@ -128,7 +128,9 @@ const finish = async (reason, more) => {
   if (more && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'more=true\n');
   process.exit(0);
 };
-setTimeout(() => finish('time limit reached, continuing in a new run', true), minutes * 60_000).unref();
+// CRAWL_DEADLINE (ms since epoch) is shared by restarts of the same job, so a restart does not reset the time limit.
+const deadline = Number(process.env.CRAWL_DEADLINE) || Date.now() + minutes * 60_000;
+setTimeout(() => finish('time limit reached, continuing in a new run', true), Math.max(1000, deadline - Date.now())).unref();
 try {
   const stats = await runActor(Actor, log, input);
   await finish('crawl ' + stats.status + ' (' + stats.albumUrls + ' albums listed, ' + stats.failed + ' failed)', false);
