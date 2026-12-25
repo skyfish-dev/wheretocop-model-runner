@@ -386,6 +386,20 @@ if (process.argv.includes('--reimport') || process.argv.includes('--price')) {
     const response = await importerRequest({ eventType, resource, fullImport: true });
     console.log('Re-import of ' + runId + ':', response.status, await response.text());
   }
+  // First the albums held back only for want of a price (and unpriced listings), with the admin price check.
+  let since;
+  let queued = 0;
+  for (let call = 1; call <= 200; call++) {
+    const response = await importerRequest({ queuePrices: { since } });
+    if (!response.ok) { console.log('Queue prices HTTP ' + response.status + ': ' + await response.text()); await new Promise(r => setTimeout(r, 30_000)); continue; }
+    const result = await response.json();
+    queued += result.priced;
+    since = result.since;
+    console.log('Queue pass ' + call + ': priced ' + result.priced + ' of ' + result.checked + ', ' + result.remaining + ' left (total ' + queued + ')' + (result.blocked ? ', blocked: ' + result.blocked : ''));
+    if (!result.checked && !result.blocked) break;
+    if (result.blocked) await new Promise(r => setTimeout(r, 120_000));
+  }
+  console.log('Queue price pass: ' + queued + ' priced and published.');
   let next = null;
   let total = 0;
   const until = Date.now() + 320 * 60_000;
