@@ -48,6 +48,13 @@ on:
         description: Rename live listings with shorthand titles from their photos (cloud_sellers, e.g. mvt-shop01)
         type: boolean
         default: false
+      rename_other:
+        description: With cloud_rename, rename only listings filed under Other (brand-only titles)
+        type: boolean
+        default: false
+      crawl_run:
+        description: With cloud, name albums from this GitHub crawl run's saved rows (Crawl Yupoo sellers run ID)
+        type: string
       cloud_model:
         description: Vision model for cloud naming
         type: string
@@ -218,6 +225,11 @@ jobs:
           restore-keys: |
             cloud-done-s${{ matrix.shard }}-
             cloud-done-
+      - name: Download crawled rows
+        if: ${{ inputs.crawl_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ inputs.crawl_run }}" -R ${{ github.repository }} -p 'rows-*' -D crawl-rows
       - name: Name albums from photos
         id: name
         env:
@@ -233,6 +245,7 @@ jobs:
           SHARDS: '6'
           CLOUD_CONCURRENCY: '20'
           CLOUD_PROBE: ${{ inputs.auth_only }}
+          CRAWL_ROWS_DIR: ${{ inputs.crawl_run && 'crawl-rows' || '' }}
         run: node worker.mjs --cloud
       - name: Remember named albums
         if: ${{ always() && inputs.publish }}
@@ -250,7 +263,7 @@ jobs:
       - name: Continue in a new run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=${{ inputs.cloud_model }} -f albums_per_seller=${{ inputs.albums_per_seller }} -f cloud_sellers=${{ inputs.cloud_sellers }}
+        run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=${{ inputs.cloud_model }} -f albums_per_seller=${{ inputs.albums_per_seller }} -f cloud_sellers=${{ inputs.cloud_sellers }} -f crawl_run=${{ inputs.crawl_run }}
   cloud-rename:
     if: ${{ inputs.cloud_rename && !inputs.cloud }}
     runs-on: ubuntu-latest
@@ -269,5 +282,6 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
           CLOUD_MODEL: ${{ inputs.cloud_model }}
           CLOUD_SELLERS: ${{ inputs.cloud_sellers }}
-          MAX_USD: '3'
+          RENAME_OTHER: ${{ inputs.rename_other }}
+          MAX_USD: '4'
         run: node worker.mjs --cloud-rename
