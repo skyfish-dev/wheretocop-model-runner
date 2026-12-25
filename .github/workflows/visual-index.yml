@@ -16,6 +16,7 @@ on:
         default: 300
 
 permissions:
+  actions: read
   contents: read
   id-token: write
 
@@ -28,13 +29,29 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       machines: ${{ steps.list.outputs.machines }}
+      busy: ${{ steps.imports.outputs.busy }}
     steps:
+      # Imports, crawls and indexing together overload the small shared database, so indexing skips its turn.
+      - id: imports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          busy=0
+          for workflow in identify.yml crawl.yml; do
+            running=$(gh run list --workflow "$workflow" --limit 30 --json status --jq '[.[] | select(.status != "completed")] | length') || running=unknown
+            echo "$workflow: $running running"
+            [ "$running" = 0 ] || busy=1
+          done
+          echo "busy=$busy" >> "$GITHUB_OUTPUT"
+          [ "$busy" = 0 ] || echo "Skipped: imports are running. The next hourly run tries again."
       - id: list
         env:
           MACHINES: ${{ inputs.machines || 1 }}
         run: echo "machines=$(node -e "const n=Math.min(4,Math.max(1,Math.trunc(Number(process.env.MACHINES))||1));console.log(JSON.stringify(Array.from({length:n},(_,i)=>i+1)))")" >> "$GITHUB_OUTPUT"
   index:
     needs: plan
+    if: needs.plan.outputs.busy == '0'
     runs-on: ubuntu-latest
     timeout-minutes: 340
     strategy:
