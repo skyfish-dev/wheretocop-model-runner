@@ -1,15 +1,15 @@
 name: Index photos for search
 # Keeps search by photo up to date. New products and changed photos queue themselves in the database; every hour this
-# checks the queue and stops within a minute or two when it is empty. Use more machines for a large backlog.
+# checks the queue and stops within a minute or two when it is empty.
 on:
   schedule:
     - cron: '40 * * * *'
   workflow_dispatch:
     inputs:
       machines:
-        description: Machines working at once (1-12)
+        description: Machines working at once (1-4); more than two slows the live site
         type: number
-        default: 4
+        default: 2
       minutes:
         description: Time limit per machine; the next run continues where this one stopped
         type: number
@@ -32,7 +32,7 @@ jobs:
       - id: list
         env:
           MACHINES: ${{ inputs.machines || 2 }}
-        run: echo "machines=$(node -e "const n=Math.min(12,Math.max(1,Math.trunc(Number(process.env.MACHINES))||1));console.log(JSON.stringify(Array.from({length:n},(_,i)=>i+1)))")" >> "$GITHUB_OUTPUT"
+        run: echo "machines=$(node -e "const n=Math.min(4,Math.max(1,Math.trunc(Number(process.env.MACHINES))||1));console.log(JSON.stringify(Array.from({length:n},(_,i)=>i+1)))")" >> "$GITHUB_OUTPUT"
   index:
     needs: plan
     runs-on: ubuntu-latest
