@@ -1,0 +1,94 @@
+name: Crawl Yupoo sellers
+# Replaces the Apify crawl: every seller is crawled on its own machine, in parallel, and new albums go straight
+# to the catalog importer. A crawl that runs out of time saves its place and starts a follow-up run.
+on:
+  schedule:
+    - cron: '15 2 * * 0'
+  workflow_dispatch:
+    inputs:
+      sellers:
+        description: Sellers to crawl (comma-separated)
+        type: string
+        default: kittyreps,noghost,hotdog-official,baymaxsocks,goat-official,unionkingdom,mvt-shop01,tiger-official,chaosmade,rockets-reps,firerep,eaglerep,budgetshoess,yolo66
+      publish:
+        description: Send scraped albums to the live catalog
+        type: boolean
+        default: true
+      minutes:
+        description: Crawl time per run before saving progress and continuing in a new run
+        type: number
+        default: 320
+
+permissions:
+  contents: read
+  id-token: write
+  actions: write
+
+concurrency:
+  group: crawl
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      sellers: ${{ steps.list.outputs.sellers }}
+    steps:
+      - id: list
+        env:
+          SELLERS: ${{ inputs.sellers || 'kittyreps,noghost,hotdog-official,baymaxsocks,goat-official,unionkingdom,mvt-shop01,tiger-official,chaosmade,rockets-reps,firerep,eaglerep,budgetshoess,yolo66' }}
+        run: echo "sellers=$(node -e "console.log(JSON.stringify(process.env.SELLERS.split(',').map(s=>s.trim()).filter(s=>/^[a-z0-9-]{2,40}$/.test(s))))")" >> "$GITHUB_OUTPUT"
+
+  crawl:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        seller: ${{ fromJSON(needs.plan.outputs.sellers) }}
+    outputs:
+      more: ${{ steps.crawl.outputs.more }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install crawler tools
+        run: npm install --no-save --no-package-lock undici@6
+      - name: Restore crawl progress
+        uses: actions/cache/restore@v4
+        with:
+          path: crawl-state/${{ matrix.seller }}
+          key: crawl-${{ matrix.seller }}-${{ github.run_id }}
+          restore-keys: crawl-${{ matrix.seller }}-
+      - name: Crawl ${{ matrix.seller }}
+        id: crawl
+        env:
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+          CRAWL_MINUTES: ${{ inputs.minutes || 320 }}
+        run: node crawl.mjs ${{ matrix.seller }}
+      - name: Save crawl progress
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: crawl-state/${{ matrix.seller }}
+          key: crawl-${{ matrix.seller }}-${{ github.run_id }}
+      - name: Keep scraped rows
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rows-${{ matrix.seller }}
+          path: crawl-out/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  continue:
+    needs: crawl
+    if: ${{ always() && needs.crawl.outputs.more == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Start a follow-up crawl
+        run: gh workflow run crawl.yml -R ${{ github.repository }} -f publish=${{ github.event_name == 'schedule' || inputs.publish }} -f minutes=${{ inputs.minutes || 320 }} -f sellers=${{ inputs.sellers || 'kittyreps,noghost,hotdog-official,baymaxsocks,goat-official,unionkingdom,mvt-shop01,tiger-official,chaosmade,rockets-reps,firerep,eaglerep,budgetshoess,yolo66' }}
