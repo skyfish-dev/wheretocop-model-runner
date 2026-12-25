@@ -272,9 +272,9 @@ jobs:
           CLOUD_SELLERS: ${{ inputs.cloud_sellers }}
           CLOUD_ALBUMS: ${{ inputs.albums_per_seller }}
           MAX_USD: ${{ inputs.max_usd || '1.75' }}
-          RUN_MAX_USD: '0.33'
+          RUN_MAX_USD: ${{ inputs.cloud_model == 'claude-haiku-5-5' && '0.5' || '0.33' }}
           CLOUD_RETRY: ${{ inputs.cloud_retry }}
-          CLOUD_RETRY_TAG: hint
+          CLOUD_RETRY_TAG: ${{ inputs.cloud_model == 'claude-haiku-5-5' && 'haiku' || 'hint' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: '6'
           CLOUD_CONCURRENCY: '20'

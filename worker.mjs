@@ -557,10 +557,11 @@ if (process.argv.includes('--check-importer')) {
 
 // Cloud naming: a paid vision model (Yunqiao, OpenAI-compatible) names each code-only album from its photos.
 // Prices are USD per million tokens (input, output); the run stops when MAX_USD is spent.
-const cloudPrices = { 'gpt-6-luna': [0.05, 0.25], 'gpt-5.6-luna': [0.2, 1.2], 'claude-haiku-5-5': [0.5, 0.5], 'claude-haiku-4-5': [1, 5], 'gpt-6.1-terra': [0.5, 2.5] };
+const cloudPrices = { 'gpt-6-luna': [0.05, 0.25], 'gpt-5.6-luna': [0.2, 1.2], 'claude-haiku-5-5': [0.75, 0.75], 'claude-haiku-4-5': [1, 5], 'gpt-6.1-terra': [0.5, 2.5] };
 let cloudSpent = 0;
 // GPT models live on a separate Yunqiao key (Codex group); Claude models on the default one.
-const cloudKey = name => (/^gpt-/.test(name) && process.env.YUNQIAO_GPT_KEY) || process.env.YUNQIAO_API_KEY;
+// The topped-up Yunqiao key (YUNQIAO_GPT_KEY) also serves claude-haiku-5-5.
+const cloudKey = name => (/^(?:gpt-|claude-haiku-5-5$)/.test(name) && process.env.YUNQIAO_GPT_KEY) || process.env.YUNQIAO_API_KEY;
 async function cloudPhotos(item) {
   const { default: sharp } = await import('sharp');
   const images = [], evidence = [], seen = new Set();
