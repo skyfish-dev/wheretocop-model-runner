@@ -40,6 +40,14 @@ on:
         description: Price saved storefront listings so they go public
         type: boolean
         default: false
+      redeliver:
+        description: Send a GitHub crawl's saved rows (crawl_run) to the importer again, no AI (redeliver_sellers limits it)
+        type: boolean
+        default: false
+      redeliver_sellers:
+        description: Comma-separated sellers to re-deliver (empty means all in the crawl)
+        type: string
+        default: ''
       cloud:
         description: Name code-only albums from their photos with a paid vision model (Yunqiao)
         type: boolean
@@ -78,7 +86,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: ${{ inputs.cloud && 'cloud' || inputs.cloud_rename && format('cloud-rename-{0}', inputs.cloud_sellers) || (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
+  group: ${{ inputs.cloud && 'cloud' || inputs.cloud_rename && format('cloud-rename-{0}', inputs.cloud_sellers) || (inputs.reimport || inputs.price || inputs.redeliver) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
@@ -94,7 +102,7 @@ jobs:
       - name: Apply reviewed title fixes
         run: node worker.mjs --corrections
   upkeep:
-    if: ${{ !inputs.cloud_rename && !inputs.cloud && (inputs.reimport || inputs.price) }}
+    if: ${{ !inputs.cloud_rename && !inputs.cloud && (inputs.reimport || inputs.price || inputs.redeliver) }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -102,12 +110,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Download crawled rows
+        if: ${{ inputs.redeliver }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ inputs.crawl_run }}" -R ${{ github.repository }} -p 'rows-*' -D crawl-rows
+      - name: Re-deliver crawled rows
+        if: ${{ inputs.redeliver }}
+        env:
+          CRAWL_ROWS_DIR: crawl-rows
+          REDELIVER_SELLERS: ${{ inputs.redeliver_sellers }}
+        run: node worker.mjs --redeliver
       - name: Re-import and price the catalog
+        if: ${{ !inputs.redeliver || inputs.price }}
         env:
           RUN_ID: ${{ inputs.run_id }}
         run: node worker.mjs ${{ inputs.reimport && '--reimport' || '--price' }}
   search:
-    if: ${{ (!inputs.cloud_rename && inputs.search && !inputs.cloud && !inputs.corrections && !inputs.reimport && !inputs.price) || github.event.schedule == '0 6 * * *' }}
+    if: ${{ (!inputs.cloud_rename && inputs.search && !inputs.cloud && !inputs.corrections && !inputs.reimport && !inputs.price && !inputs.redeliver) || github.event.schedule == '0 6 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
@@ -140,7 +160,7 @@ jobs:
           path: searched.json
           key: searched-${{ github.run_id }}
   rename:
-    if: ${{ !inputs.cloud_rename && inputs.rename && !inputs.cloud && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price }}
+    if: ${{ !inputs.cloud_rename && inputs.rename && !inputs.cloud && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price && !inputs.redeliver }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -173,7 +193,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: node worker.mjs --rename
   identify:
-    if: ${{ !inputs.cloud_rename && !inputs.cloud && !inputs.rename && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price && github.event.schedule != '0 6 * * *' }}
+    if: ${{ !inputs.cloud_rename && !inputs.cloud && !inputs.rename && !inputs.corrections && !inputs.search && !inputs.reimport && !inputs.price && !inputs.redeliver && github.event.schedule != '0 6 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:

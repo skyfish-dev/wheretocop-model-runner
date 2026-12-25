@@ -417,6 +417,40 @@ if (process.argv.includes('--reimport') || process.argv.includes('--price')) {
   process.exit(0);
 }
 
+// Send saved crawl rows (CRAWL_ROWS_DIR) to the importer again, with no AI, so new import rules (short links with
+// dashes, several links per album) reach albums already crawled. REDELIVER_SELLERS limits it to some sellers.
+if (process.argv.includes('--redeliver')) {
+  const { readdirSync, statSync } = await import('node:fs');
+  const dir = process.env.CRAWL_ROWS_DIR;
+  const sellers = new Set((process.env.REDELIVER_SELLERS || '').split(',').map(s => s.trim()).filter(Boolean));
+  const files = [];
+  const walk = path => { for (const name of readdirSync(path)) { const full = path + '/' + name; if (statSync(full).isDirectory()) walk(full); else if (name.endsWith('.jsonl')) files.push(full); } };
+  walk(dir);
+  const rows = [];
+  for (const file of files) for (const line of readFileSync(file, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    let row; try { row = JSON.parse(line); } catch { continue; }
+    const seller = String(row.albumUrl ?? row.sourceUrl ?? row.url ?? '').match(/^https:\/\/([\w-]+)\.x\.yupoo\.com\//)?.[1];
+    if (seller && (!sellers.size || sellers.has(seller))) rows.push(row);
+  }
+  console.log('Re-delivering ' + rows.length + ' rows from ' + files.length + ' files');
+  let sent = 0;
+  for (let offset = 0; offset < rows.length; offset += 500) {
+    const batch = { crawlRows: rows.slice(offset, offset + 500), crawlId: 'redeliver-' + (process.env.GITHUB_RUN_ID || 'local') + '-' + offset, observedAt: new Date().toISOString() };
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const response = await importerRequest(batch);
+      const text = await response.text();
+      console.log('Rows ' + offset + '-' + (offset + batch.crawlRows.length) + ': HTTP ' + response.status + ' ' + text.slice(0, 160));
+      if (response.ok) { sent += batch.crawlRows.length; break; }
+      await new Promise(r => setTimeout(r, 30_000));
+    }
+    // One batch at a time with a rest between, so the shared database stays responsive.
+    await new Promise(r => setTimeout(r, 5_000));
+  }
+  console.log('Re-delivered ' + sent + ' of ' + rows.length + ' rows.');
+  process.exit(0);
+}
+
 if (process.argv.includes('--search')) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw Error('Add the GEMINI_API_KEY repository secret (free at aistudio.google.com/apikey).');
