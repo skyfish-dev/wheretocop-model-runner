@@ -237,7 +237,10 @@ jobs:
         if: ${{ inputs.crawl_run }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "${{ inputs.crawl_run }}" -R ${{ github.repository }} -p 'rows-*' -D crawl-rows
+        # A crawl still running is waited for, so naming can be queued as soon as the crawl starts.
+        run: |
+          gh run watch "${{ inputs.crawl_run }}" -R ${{ github.repository }} --interval 120 > /dev/null || true
+          gh run download "${{ inputs.crawl_run }}" -R ${{ github.repository }} -p 'rows-*' -D crawl-rows
       - name: Name albums from photos
         id: name
         env:
