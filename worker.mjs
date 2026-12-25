@@ -611,7 +611,7 @@ if (process.argv.includes('--cloud-rename')) {
     console.log('Importer: HTTP ' + response.status + ' ' + (await response.text()).slice(0, 400));
   };
   const queue = [...work];
-  await Promise.all(Array.from({ length: 16 }, async () => {
+  await Promise.all(Array.from({ length: Number(process.env.CLOUD_CONCURRENCY || 32) }, async () => {
     while (queue.length && cloudSpent < maxUsd) {
       const item = queue.shift();
       const result = await cloudIdentify({ key: item.marketplace + ':' + item.marketplaceId, photos: item.images }, cloudModel, item.title)
@@ -640,7 +640,12 @@ if (process.argv.includes('--cloud')) {
   const done = new Set(existsSync(doneFile) ? JSON.parse(readFileSync(doneFile, 'utf8')) : []);
   // Spending is tracked across chained runs; MAX_USD caps the total.
   const spentFile = 'cloud-spent.json';
-  const spentBefore = existsSync(spentFile) ? Number(JSON.parse(readFileSync(spentFile, 'utf8'))) || 0 : 0;
+  // With SHARDS machines in parallel, each takes the albums whose key hashes to its SHARD and has its own MAX_USD.
+  const shards = Number(process.env.SHARDS || 1), shard = Number(process.env.SHARD || 0);
+  const saved = existsSync(spentFile) ? JSON.parse(readFileSync(spentFile, 'utf8')) : 0;
+  const spentBefore = shards > 1 ? (saved?.shard === shard && saved?.shards === shards ? Number(saved.spent) || 0 : 0) : Number(saved?.spent ?? saved) || 0;
+  const writeSpent = () => writeFileSync(spentFile, JSON.stringify(shards > 1 ? { shard, shards, spent: cloudSpent } : cloudSpent));
+  const ofShard = key => { let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % shards === shard; };
   cloudSpent = spentBefore;
   const runId = process.env.RUN_ID?.trim() || (await apify('key-value-stores/ZFXjWdZYkLlQuHAzc/records/LATEST_CATALOG_RUN')).id;
   if (!validId(runId)) throw Error('Invalid Apify run ID.');
@@ -651,7 +656,7 @@ if (process.argv.includes('--cloud')) {
     const rows = await apify('datasets/' + resource.defaultDatasetId + '/items?limit=1000&offset=' + offset);
     for (const row of rows) {
       const item = candidate(row);
-      if (!item || !only.has(item.seller) || keys.has(item.key) || done.has(item.key)) continue;
+      if (!item || !only.has(item.seller) || keys.has(item.key) || done.has(item.key) || !ofShard(item.key)) continue;
       keys.add(item.key);
       items.push(item);
     }
@@ -683,16 +688,17 @@ if (process.argv.includes('--cloud')) {
       if (result === undefined) continue;
       done.add(item.key);
       if (result) { named++; pending[item.key] = result; if (process.env.PUBLISH === 'true' && named % 25 === 0) console.log(item.key + ': ' + result.title); }
-      if (Object.keys(pending).length >= 100) { deliver(); writeFileSync(doneFile, JSON.stringify([...done])); writeFileSync(spentFile, JSON.stringify(cloudSpent)); }
+      if (Object.keys(pending).length >= 100) { deliver(); writeFileSync(doneFile, JSON.stringify([...done])); writeSpent(); }
       if (tried % 200 === 0) console.log(tried + ' tried, ' + named + ' named, $' + cloudSpent.toFixed(3) + ' spent');
     }
   }));
   deliver();
   await delivering;
   writeFileSync(doneFile, JSON.stringify([...done]));
-  writeFileSync(spentFile, JSON.stringify(cloudSpent));
+  writeSpent();
   const more = queue.length > 0 && cloudSpent < maxUsd;
-  if (process.env.GITHUB_OUTPUT) (await import('node:fs')).appendFileSync(process.env.GITHUB_OUTPUT, 'more=' + more + '\n');
+  // Written only when true: with several shards, any one with albums left makes the run continue.
+  if (process.env.GITHUB_OUTPUT && more) (await import('node:fs')).appendFileSync(process.env.GITHUB_OUTPUT, 'more=true\n');
   console.log(queue.length + ' albums left; spent so far in total $' + cloudSpent.toFixed(3) + (more ? ' — continuing in a new run' : ''));
   console.log('Done: ' + tried + ' tried, ' + named + ' named, about $' + cloudSpent.toFixed(3) + ' spent');
   process.exit(0);
