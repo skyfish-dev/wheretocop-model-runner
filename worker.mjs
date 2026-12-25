@@ -690,6 +690,8 @@ if (process.argv.includes('--cloud-rename')) {
 if (process.argv.includes('--cloud')) {
   const cloudModel = process.env.CLOUD_MODEL || 'gpt-6-luna';
   const maxUsd = Number(process.env.MAX_USD || 5);
+  // RUN_MAX_USD caps this machine's spending in this run alone (MAX_USD counts earlier runs too); reaching it ends the chain.
+  const runMaxUsd = Number(process.env.RUN_MAX_USD || Infinity);
   const maxAlbums = Number(process.env.CLOUD_ALBUMS || 20);
   const only = new Set((process.env.CLOUD_SELLERS || 'rockets-reps').split(',').map(value => value.trim()).filter(Boolean));
   const doneFile = 'cloud-done.json';
@@ -756,7 +758,7 @@ if (process.argv.includes('--cloud')) {
   const startedAt = Date.now();
   await Promise.all(Array.from({ length: Number(process.env.CLOUD_CONCURRENCY || 24) }, async () => {
     while (queue.length && !stop) {
-      if (cloudSpent >= maxUsd || Date.now() - startedAt > 290 * 60_000) { stop = true; break; }
+      if (cloudSpent >= maxUsd || cloudSpent - spentBefore >= runMaxUsd || Date.now() - startedAt > 290 * 60_000) { stop = true; break; }
       const item = queue.shift();
       // The seller's title as a hint: Chaosmade's "C0RTE1Z" or "SA1NT VAN1TY" name the brand with digits for letters.
       const result = await cloudIdentify(item, cloudModel, item.title).catch(error => {
@@ -776,7 +778,7 @@ if (process.argv.includes('--cloud')) {
   await delivering;
   writeFileSync(doneFile, JSON.stringify([...done]));
   writeSpent();
-  const more = queue.length > 0 && cloudSpent < maxUsd;
+  const more = queue.length > 0 && cloudSpent < maxUsd && cloudSpent - spentBefore < runMaxUsd;
   // Written only when true: with several shards, any one with albums left makes the run continue.
   if (process.env.GITHUB_OUTPUT && more) (await import('node:fs')).appendFileSync(process.env.GITHUB_OUTPUT, 'more=true\n');
   console.log(queue.length + ' albums left; spent so far in total $' + cloudSpent.toFixed(3) + (more ? ' — continuing in a new run' : ''));
