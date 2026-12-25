@@ -3,6 +3,7 @@
 // machine takes it. Photos that are already indexed are not downloaded again.
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { siteHealth } from './site-health.mjs';
 const { model, pixels, vectors, toText } = createRequire(import.meta.url)('./visual/photo-vectors.js');
 
 const site = process.env.INDEX_SITE || 'https://wheretocop.vercel.app/api/visual-index';
@@ -12,6 +13,7 @@ const downloads = 8;
 // The live site, the scraper and this job share one small database. After each batch the job stays away from it for
 // ten times as long as the database took, so it uses a tenth of its time at most, and less whenever it is busy.
 const restFactor = Number(process.env.INDEX_REST || 10);
+const health = siteHealth({ catalog: new URL('/api/catalog', site), minimum: Number(process.env.INDEX_MIN_PRODUCTS || 10_000) });
 const deadline = Date.now() + minutes * 60_000;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -28,19 +30,26 @@ async function token() {
 
 async function call(body) {
   for (let attempt = 1; ; attempt++) {
+    const asked = Date.now();
     try {
       const response = await fetch(site, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000),
         headers: { Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: model.name, ...body }),
       });
-      if (response.ok) return await response.json();
+      if (response.ok) {
+        const value = await response.json();
+        if (Date.now() - asked > 15_000) health.strained();
+        return value;
+      }
       const problem = Error('The site answered HTTP ' + response.status + ' ' + (await response.text()).slice(0, 160));
       // The site refuses this identity, model or data; asking again cannot help.
       problem.final = [400, 401, 409].includes(response.status);
       throw problem;
     } catch (error) {
-      if (error.final || attempt === 5) throw error;
+      if (error.final) throw error;
+      health.strained();
+      if (attempt === 5) throw error;
       await wait(4000 * attempt ** 2);
     }
   }
@@ -99,9 +108,12 @@ async function indexListings(listings) {
 }
 
 const started = Date.now();
-let results, products = 0, photos = 0, failed = 0, badBatches = 0;
+let results, products = 0, photos = 0, failed = 0, badBatches = 0, trouble;
 while (true) {
-  const more = Date.now() < deadline && badBatches < 3;
+  trouble = await health.problem();
+  // Finished work is still saved, but nothing new is taken.
+  const more = !trouble && Date.now() < deadline && badBatches < 3;
+  if (trouble && !results) break;
   const asked = Date.now();
   const { listings } = await call({ results, claim: more ? batchSize : 0 });
   if (!listings.length) break;
@@ -117,3 +129,4 @@ while (true) {
 }
 console.log('Finished: ' + products + ' products, ' + photos + ' photos in ' + Math.round((Date.now() - started) / 60_000) + ' min');
 if (badBatches >= 3) { console.log('Stopped early: the photo host is refusing downloads'); process.exitCode = 1; }
+if (trouble) { console.log('Stopped early to protect the site: ' + trouble); process.exitCode = 1; }
