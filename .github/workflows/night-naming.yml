@@ -1,0 +1,21 @@
+name: Night naming (26 Dec 2026 only)
+# Starts the capped photo-naming run twice in the night of 25-26 December 2026, in case Yunqiao's channels recover.
+# Each run is capped at 0.33 USD per machine (about 2 USD); albums tried by the first run are skipped by the second.
+on:
+  schedule:
+    - cron: '0 2 26 12 *'
+    - cron: '0 5 26 12 *'
+permissions:
+  actions: write
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start photo naming (luna, retry, capped)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(date -u +%Y-%m-%d)" = 2026-12-26 ] || { echo "Only on 2026-12-26"; exit 0; }
+          gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_retry=true \
+            -f crawl_run=51787931219 -f cloud_sellers=rockets-reps,chaosmade,tiger-official -f cloud_model=gpt-6-luna \
+            -f max_usd=100 -f albums_per_seller=2000
