@@ -1,0 +1,113 @@
+// Indexes product photos for search by photo. Listings are claimed from the site in small batches, so any number of
+// machines can work at once, and a machine that stops halfway only delays its batch: the lease runs out and another
+// machine takes it. Photos that are already indexed are not downloaded again.
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+const { model, pixels, vectors, toText } = createRequire(import.meta.url)('./visual/photo-vectors.js');
+
+const site = process.env.INDEX_SITE || 'https://wheretocop.vercel.app/api/visual-index';
+const minutes = Number(process.env.INDEX_MINUTES || 300);
+const batchSize = Number(process.env.INDEX_BATCH || 30);
+const downloads = 8;
+const deadline = Date.now() + minutes * 60_000;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+let identity;
+async function token() {
+  if (identity?.expires > Date.now()) return identity.value;
+  const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+  url.searchParams.set('audience', 'wheretocop-catalog-models');
+  const response = await fetch(url, { headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }, signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) throw Error('GitHub did not issue a worker identity token.');
+  identity = { value: (await response.json()).value, expires: Date.now() + 120_000 };
+  return identity.value;
+}
+
+async function call(body) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(site, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000),
+        headers: { Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: model.name, ...body }),
+      });
+      if (response.ok) return await response.json();
+      const problem = Error('The site answered HTTP ' + response.status + ' ' + (await response.text()).slice(0, 160));
+      // The site refuses this identity, model or data; asking again cannot help.
+      problem.final = [400, 401, 409].includes(response.status);
+      throw problem;
+    } catch (error) {
+      if (error.final || attempt === 5) throw error;
+      await wait(4000 * attempt ** 2);
+    }
+  }
+}
+
+// The same key as wheretocop_photo_key in the database.
+const keyOf = url => url.match(/^https:\/\/photo\.yupoo\.com\/[A-Za-z0-9-]+\/([A-Fa-f0-9]+)\//)?.[1] ?? createHash('md5').update(url).digest('hex');
+
+// Resolves to pixels, or null when the photo no longer exists or is not a picture. Throws when it may work later.
+async function load(url, seller) {
+  const small = url.replace(/^(https:\/\/photo\.yupoo\.com\/[^/]+\/[^/]+\/)(?:medium|big)\./, '$1small.');
+  for (const source of new Set([small, url])) {
+    let response;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        response = await fetch(source, { headers: { accept: 'image/jpeg,image/png,image/webp', ...(seller && { referer: 'https://' + seller + '.x.yupoo.com/' }) },
+          redirect: 'error', signal: AbortSignal.timeout(15_000) });
+        if (response.status < 429 || attempt === 3) break;
+        await response.body?.cancel();
+      } catch (error) { if (attempt === 3) throw Error('Photo download failed: ' + error.name); }
+      await wait(1500 * attempt);
+    }
+    if ([403, 404, 410].includes(response.status)) { await response.body?.cancel(); continue; }
+    if (!response.ok) throw Error('Photo download returned HTTP ' + response.status);
+    if (!/^image\//.test(response.headers.get('content-type') ?? '')) { await response.body?.cancel(); continue; }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const rgb = await pixels(bytes).catch(() => null);
+    if (rgb) return rgb;
+  }
+  return null;
+}
+
+async function indexListings(listings) {
+  const jobs = listings.flatMap(listing => listing.photos.filter(url => !listing.done.includes(keyOf(url))).map(url => ({ listing, url, key: keyOf(url) })));
+  let next = 0;
+  await Promise.all(Array.from({ length: downloads }, async () => {
+    while (next < jobs.length) {
+      const job = jobs[next++];
+      try { job.rgb = await load(job.url, job.listing.seller); } catch (error) { job.error = error.message; }
+    }
+  }));
+  const ready = jobs.filter(job => job.rgb);
+  for (let index = 0; index < ready.length; index += 8) {
+    const group = ready.slice(index, index + 8);
+    (await vectors(group.map(job => job.rgb))).forEach((vector, n) => { group[n].vector = vector; group[n].rgb = null; });
+  }
+  return { photos: ready.length, failed: jobs.filter(job => job.error).length, results: listings.map(listing => {
+    const own = jobs.filter(job => job.listing === listing);
+    const gone = new Set(own.filter(job => !job.vector && !job.error).map(job => job.key));
+    return {
+      listing_id: listing.listing_id, revision: listing.revision, keep: listing.photos.map(keyOf).filter(key => !gone.has(key)),
+      vectors: own.filter(job => job.vector).map(job => ({ photo: job.key, embedding: toText(job.vector) })),
+      error: own.find(job => job.error)?.error,
+    };
+  }) };
+}
+
+const started = Date.now();
+let results, products = 0, photos = 0, failed = 0, badBatches = 0;
+while (true) {
+  const more = Date.now() < deadline && badBatches < 3;
+  const { listings } = await call({ results, claim: more ? batchSize : 0 });
+  if (!listings.length) break;
+  const done = await indexListings(listings);
+  results = done.results;
+  products += listings.length; photos += done.photos; failed += done.failed;
+  // When most downloads fail the photo host is refusing this machine. Stop instead of using up every product's tries.
+  badBatches = done.failed > done.photos ? badBatches + 1 : 0;
+  const rate = photos / ((Date.now() - started) / 1000);
+  console.log(products + ' products, ' + photos + ' photos (' + rate.toFixed(1) + '/s)' + (failed ? ', ' + failed + ' failed downloads' : ''));
+}
+console.log('Finished: ' + products + ' products, ' + photos + ' photos in ' + Math.round((Date.now() - started) / 60_000) + ' min');
+if (badBatches >= 3) { console.log('Stopped early: the photo host is refusing downloads'); process.exitCode = 1; }

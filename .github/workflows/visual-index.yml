@@ -1,0 +1,62 @@
+name: Index photos for search
+# Keeps search by photo up to date. New products and changed photos queue themselves in the database; every hour this
+# checks the queue and stops within a minute or two when it is empty. Use more machines for a large backlog.
+on:
+  schedule:
+    - cron: '40 * * * *'
+  workflow_dispatch:
+    inputs:
+      machines:
+        description: Machines working at once (1-12)
+        type: number
+        default: 4
+      minutes:
+        description: Time limit per machine; the next run continues where this one stopped
+        type: number
+        default: 300
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: visual-index
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      machines: ${{ steps.list.outputs.machines }}
+    steps:
+      - id: list
+        env:
+          MACHINES: ${{ inputs.machines || 2 }}
+        run: echo "machines=$(node -e "const n=Math.min(12,Math.max(1,Math.trunc(Number(process.env.MACHINES))||1));console.log(JSON.stringify(Array.from({length:n},(_,i)=>i+1)))")" >> "$GITHUB_OUTPUT"
+  index:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(needs.plan.outputs.machines) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install image tools
+        run: npm install --no-save --no-package-lock --ignore-scripts onnxruntime-node@1.31.1 sharp@0.35.6
+      - name: Restore the photo model
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: visual-model-${{ hashFiles('visual/visual-model.json') }}
+      - name: Check the photo model
+        run: node visual/fetch-model.mjs
+      - name: Index waiting photos
+        env:
+          VISUAL_THREADS: '4'
+          INDEX_MINUTES: ${{ inputs.minutes || 50 }}
+        run: node index-photos.mjs

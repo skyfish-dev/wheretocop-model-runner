@@ -1,0 +1,26 @@
+{
+  "name": "moda-fashion-distilled-256-int8",
+  "file": "moda-fashion-distilled-256-int8.onnx",
+  "url": "https://github.com/skyfish-dev/wheretocop-model-runner/releases/download/visual-model-1/moda-fashion-distilled-256-int8.onnx",
+  "sha256": "a96133f749e2f8c70b23804cfe68ffda2e5ee07f0b89f22e7ec543fce42ab8d8",
+  "source": "https://huggingface.co/HopitAI/moda-fashion-distilled",
+  "licence": "MIT",
+  "size": 224,
+  "dimensions": 256,
+  "mean": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "std": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "floor": 0.68,
+  "exact": {
+    "similarity": 0.75,
+    "lead": 0.08,
+    "samePhoto": 0.98
+  }
+}
