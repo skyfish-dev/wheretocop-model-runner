@@ -253,6 +253,7 @@ jobs:
           CLOUD_ALBUMS: ${{ inputs.albums_per_seller }}
           MAX_USD: ${{ inputs.max_usd || '1.75' }}
           CLOUD_RETRY: ${{ inputs.cloud_retry }}
+          CLOUD_RETRY_TAG: unbranded
           SHARD: ${{ matrix.shard }}
           SHARDS: '6'
           CLOUD_CONCURRENCY: '20'
