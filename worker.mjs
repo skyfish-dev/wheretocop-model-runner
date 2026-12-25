@@ -653,9 +653,16 @@ if (process.argv.includes('--cloud')) {
   const rowsDir = process.env.CRAWL_ROWS_DIR;
   const fromCrawl = Boolean(rowsDir && existsSync(rowsDir));
   const items = [], keys = new Set(), rowOf = new Map();
+  // CLOUD_RETRY: albums an earlier run tried but could not name (not live on the site), tried again, typically with a
+  // stronger model. Retries are remembered in the same done list under "retry:<key>".
+  const retry = process.env.CLOUD_RETRY === 'true';
+  const photoKey = url => String(url).replace(/^https?:\/\//, '').replace(/\/(?:small|medium|big|square)\.\w+$/i, '');
+  const livePhotos = retry ? new Set((await liveCatalog()).flatMap(item => (item.images ?? []).map(photoKey))) : new Set();
+  const doneKey = key => (retry ? 'retry:' : '') + key;
   const take = row => {
     const item = candidate(row);
-    if (!item || !only.has(item.seller) || keys.has(item.key) || done.has(item.key) || !ofShard(item.key)) return;
+    if (!item || !only.has(item.seller) || keys.has(item.key) || done.has(doneKey(item.key)) || !ofShard(item.key)) return;
+    if (retry && (!done.has(item.key) || item.photos.some(url => livePhotos.has(photoKey(url))))) return;
     keys.add(item.key);
     items.push(item);
     rowOf.set(item.key, row);
@@ -704,7 +711,7 @@ if (process.argv.includes('--cloud')) {
       });
       tried++;
       if (result === undefined) continue;
-      done.add(item.key);
+      done.add(doneKey(item.key));
       if (result) { named++; pending[item.key] = result; if (process.env.PUBLISH === 'true' && named % 25 === 0) console.log(item.key + ': ' + result.title); }
       if (Object.keys(pending).length >= 100) { deliver(); writeFileSync(doneFile, JSON.stringify([...done])); writeSpent(); }
       if (tried % 200 === 0) console.log(tried + ' tried, ' + named + ' named, $' + cloudSpent.toFixed(3) + ' spent');

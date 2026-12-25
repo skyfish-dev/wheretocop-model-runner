@@ -55,6 +55,14 @@ on:
       crawl_run:
         description: With cloud, name albums from this GitHub crawl run's saved rows (Crawl Yupoo sellers run ID)
         type: string
+      cloud_retry:
+        description: With cloud, retry albums an earlier run could not name (use a stronger cloud_model)
+        type: boolean
+        default: false
+      max_usd:
+        description: With cloud, spending cap per machine in USD (6 machines; counts earlier runs of the chain)
+        type: string
+        default: '1.75'
       cloud_model:
         description: Vision model for cloud naming
         type: string
@@ -240,7 +248,8 @@ jobs:
           CLOUD_MODEL: ${{ inputs.cloud_model }}
           CLOUD_SELLERS: ${{ inputs.cloud_sellers }}
           CLOUD_ALBUMS: ${{ inputs.albums_per_seller }}
-          MAX_USD: '1.75'
+          MAX_USD: ${{ inputs.max_usd || '1.75' }}
+          CLOUD_RETRY: ${{ inputs.cloud_retry }}
           SHARD: ${{ matrix.shard }}
           SHARDS: '6'
           CLOUD_CONCURRENCY: '20'
@@ -263,7 +272,7 @@ jobs:
       - name: Continue in a new run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=${{ inputs.cloud_model }} -f albums_per_seller=${{ inputs.albums_per_seller }} -f cloud_sellers=${{ inputs.cloud_sellers }} -f crawl_run=${{ inputs.crawl_run }}
+        run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=${{ inputs.cloud_model }} -f albums_per_seller=${{ inputs.albums_per_seller }} -f cloud_sellers=${{ inputs.cloud_sellers }} -f crawl_run=${{ inputs.crawl_run }} -f cloud_retry=${{ inputs.cloud_retry }} -f max_usd=${{ inputs.max_usd }}
   cloud-rename:
     if: ${{ inputs.cloud_rename && !inputs.cloud }}
     runs-on: ubuntu-latest
