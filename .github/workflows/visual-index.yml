@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       machines:
-        description: Machines working at once (1-4); more than two slows the live site
+        description: Machines working at once (1-4); each one adds load to the live site's database
         type: number
-        default: 2
+        default: 1
       minutes:
         description: Time limit per machine; the next run continues where this one stopped
         type: number
@@ -31,7 +31,7 @@ jobs:
     steps:
       - id: list
         env:
-          MACHINES: ${{ inputs.machines || 2 }}
+          MACHINES: ${{ inputs.machines || 1 }}
         run: echo "machines=$(node -e "const n=Math.min(4,Math.max(1,Math.trunc(Number(process.env.MACHINES))||1));console.log(JSON.stringify(Array.from({length:n},(_,i)=>i+1)))")" >> "$GITHUB_OUTPUT"
   index:
     needs: plan

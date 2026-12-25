@@ -7,8 +7,11 @@ const { model, pixels, vectors, toText } = createRequire(import.meta.url)('./vis
 
 const site = process.env.INDEX_SITE || 'https://wheretocop.vercel.app/api/visual-index';
 const minutes = Number(process.env.INDEX_MINUTES || 300);
-const batchSize = Number(process.env.INDEX_BATCH || 30);
+const batchSize = Number(process.env.INDEX_BATCH || 10);
 const downloads = 8;
+// The live site, the scraper and this job share one small database. After each batch the job stays away from it for
+// ten times as long as the database took, so it uses a tenth of its time at most, and less whenever it is busy.
+const restFactor = Number(process.env.INDEX_REST || 10);
 const deadline = Date.now() + minutes * 60_000;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -99,13 +102,16 @@ const started = Date.now();
 let results, products = 0, photos = 0, failed = 0, badBatches = 0;
 while (true) {
   const more = Date.now() < deadline && badBatches < 3;
+  const asked = Date.now();
   const { listings } = await call({ results, claim: more ? batchSize : 0 });
   if (!listings.length) break;
+  const rested = wait(Math.min(120_000, (Date.now() - asked) * restFactor));
   const done = await indexListings(listings);
   results = done.results;
   products += listings.length; photos += done.photos; failed += done.failed;
   // When most downloads fail the photo host is refusing this machine. Stop instead of using up every product's tries.
   badBatches = done.failed > done.photos ? badBatches + 1 : 0;
+  await rested;
   const rate = photos / ((Date.now() - started) / 1000);
   console.log(products + ' products, ' + photos + ' photos (' + rate.toFixed(1) + '/s)' + (failed ? ', ' + failed + ' failed downloads' : ''));
 }
