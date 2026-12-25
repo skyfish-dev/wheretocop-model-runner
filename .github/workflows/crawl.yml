@@ -100,3 +100,14 @@ jobs:
     steps:
       - name: Start a follow-up crawl
         run: gh workflow run crawl.yml -R ${{ github.repository }} -f publish=${{ github.event_name == 'schedule' || inputs.publish }} -f minutes=${{ inputs.minutes || 320 }} -f sellers=${{ inputs.sellers || 'kittyreps,noghost,hotdog-official,baymaxsocks,goat-official,unionkingdom,mvt-shop01,tiger-official,chaosmade,rockets-reps,firerep,eaglerep,budgetshoess,yolo66' }}
+
+  name:
+    needs: crawl
+    # Albums of sellers that post code-only titles are named from their photos once the crawl ends (capped spend).
+    if: ${{ always() && (github.event_name == 'schedule' || inputs.publish) && needs.crawl.outputs.more != 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Name new albums from their photos
+        run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=gpt-6-luna -f albums_per_seller=50000 -f cloud_sellers=rockets-reps,yolo66,tiger-official,chaosmade -f crawl_run=${{ github.run_id }} -f max_usd=3
