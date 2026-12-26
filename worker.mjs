@@ -620,6 +620,10 @@ async function cloudIdentify(item, cloudModel, hint) {
       return null;
     }
     if (answer.status !== 'unknown' && title.length >= 5 && title.length <= 160 && acceptableTitle(title)) return { title, evidence, model: cloudModel };
+    // Smaller streetwear brands (Valabasas, Derschutze, Mertra...) are not on the brand list: a name the model marked
+    // identified still counts when it is a full product name without hedging.
+    if (answer.status === 'identified' && title.length <= 160 && (title.match(/\p{L}{2,}/gu) ?? []).length >= 3
+      && !/\b(?:unknown|unidentified|unbranded|probably|possibly|maybe|generic|replica|unclear|brand)\b/i.test(title)) return { title, evidence, model: cloudModel };
     return null;
   }
 }
