@@ -520,6 +520,12 @@ if (process.argv.includes('--redeliver')) {
   }
   const { readdirSync, statSync } = await import('node:fs');
   const dir = process.env.CRAWL_ROWS_DIR;
+  // Evidence-backed corrections for albums whose seller titles contain only a price.
+  // Keep these scoped to exact seller/album keys so normal crawl titles are untouched.
+  const verifiedManualTitles = new Map([
+    ['tiger-official:239228781', 'The North Face x Aimé Leon Dore Logo Hoodie'],
+    ['tiger-official:261477377', 'Nike x NOCTA Cardinal Stock Hoodie'],
+  ]);
   const sellers = new Set((process.env.REDELIVER_SELLERS || '').split(',').map(s => s.trim()).filter(Boolean));
   const albums = new Set((process.env.REDELIVER_ALBUMS || '').split(',').map(s => s.trim()).filter(Boolean));
   const unresolvedShortLinks = albums.delete('shortlinks');
@@ -533,7 +539,11 @@ if (process.argv.includes('--redeliver')) {
     let row; try { row = JSON.parse(line); } catch { continue; }
     const match = String(row.albumUrl ?? row.sourceUrl ?? row.url ?? '').match(/^https:\/\/([\w-]+)\.x\.yupoo\.com\/albums\/(\d+)(?=[/?#]|$)/);
     if (match && (!sellers.size || sellers.has(match[1])) && (!albums.size || albums.has(match[2]))
-      && (!unresolvedShortLinks || hasShortLink(row))) rows.push(row);
+      && (!unresolvedShortLinks || hasShortLink(row))) {
+      const manualTitle = verifiedManualTitles.get(match[1] + ':' + match[2]);
+      if (manualTitle) row = { ...row, title: manualTitle };
+      rows.push(row);
+    }
   }
   await (await import('./shortlinks.mjs')).expandShortLinks(rows);
   if (unresolvedShortLinks) rows = rows.filter(hasShortLink);
