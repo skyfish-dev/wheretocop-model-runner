@@ -625,7 +625,7 @@ async function cloudIdentify(item, cloudModel, hint) {
 }
 
 if (process.argv.includes('--cloud') && process.env.CLOUD_PROBE === 'true') {
-  const headers = { Authorization: 'Bearer ' + cloudKey(process.env.CLOUD_MODEL || 'gpt-6-luna'), 'Content-Type': 'application/json' };
+  const headers = { Authorization: 'Bearer ' + cloudKey(process.env.CLOUD_MODEL || 'gpt-5.6-luna'), 'Content-Type': 'application/json' };
   const list = await fetch('https://yunqiaoapi.com/v1/models', { headers, signal: AbortSignal.timeout(30_000) });
   const models = list.ok ? (await list.json()).data?.map(entry => entry.id) ?? [] : [];
   console.log('Models on this key (' + list.status + '): ' + models.join(', '));
@@ -637,7 +637,7 @@ if (process.argv.includes('--cloud') && process.env.CLOUD_PROBE === 'true') {
       .catch(error => ({ status: 0, text: async () => error.message }));
     console.log(name + ' (messages): HTTP ' + response.status + ' in ' + (Date.now() - started) + ' ms: ' + (await response.text()).slice(0, 200));
   }
-  for (const name of [process.env.CLOUD_MODEL || 'gpt-6-luna']) {
+  for (const name of [process.env.CLOUD_MODEL || 'gpt-5.6-luna']) {
     const started = Date.now();
     const response = await fetch('https://yunqiaoapi.com/v1/chat/completions', { method: 'POST', headers, signal: AbortSignal.timeout(120_000),
       body: JSON.stringify({ model: name, max_tokens: 10, messages: [{ role: 'user', content: 'Say OK' }] }) })
@@ -649,7 +649,7 @@ if (process.argv.includes('--cloud') && process.env.CLOUD_PROBE === 'true') {
 // Cloud renaming: live listings whose seller titles are shorthand ("Gats(Taupe )", "BLCG tab zip hoodie") get a
 // full name from their photos, sent through the importer's checked rename route (the old title must still match).
 if (process.argv.includes('--cloud-rename')) {
-  const cloudModel = process.env.CLOUD_MODEL || 'gpt-6-luna';
+  const cloudModel = process.env.CLOUD_MODEL || 'gpt-5.6-luna';
   const maxUsd = Number(process.env.MAX_USD || 1);
   const only = (process.env.CLOUD_SELLERS || 'mvt-shop01').split(',').map(value => value.trim()).filter(Boolean);
   const ofSeller = item => only.some(seller => item.images?.some(url => url.startsWith('https://photo.yupoo.com/' + seller + '/')));
@@ -692,7 +692,7 @@ if (process.argv.includes('--cloud-rename')) {
   process.exit(0);
 }
 if (process.argv.includes('--cloud')) {
-  const cloudModel = process.env.CLOUD_MODEL || 'gpt-6-luna';
+  const cloudModel = process.env.CLOUD_MODEL || 'gpt-5.6-luna';
   const maxUsd = Number(process.env.MAX_USD || 5);
   // RUN_MAX_USD caps this machine's spending in this run alone (MAX_USD counts earlier runs too); reaching it ends the chain.
   const runMaxUsd = Number(process.env.RUN_MAX_USD || Infinity);

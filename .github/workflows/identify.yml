@@ -74,7 +74,7 @@ on:
       cloud_model:
         description: Vision model for cloud naming
         type: string
-        default: gpt-6-luna
+        default: gpt-5.6-luna
       cloud_sellers:
         description: Sellers for cloud naming (comma-separated)
         type: string

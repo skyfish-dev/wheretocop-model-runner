@@ -110,4 +110,4 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Name new albums from their photos
-        run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=gpt-6-luna -f albums_per_seller=50000 -f cloud_sellers=rockets-reps,yolo66,tiger-official,chaosmade -f crawl_run=${{ github.run_id }} -f max_usd=3
+        run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=gpt-5.6-luna -f albums_per_seller=50000 -f cloud_sellers=rockets-reps,yolo66,tiger-official,chaosmade -f crawl_run=${{ github.run_id }} -f max_usd=3

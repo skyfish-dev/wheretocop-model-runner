@@ -17,5 +17,5 @@ jobs:
         run: |
           [ "$(date -u +%Y-%m-%d)" = 2026-12-26 ] || { echo "Only on 2026-12-26"; exit 0; }
           gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_retry=true \
-            -f crawl_run=51787931219 -f cloud_sellers=rockets-reps,chaosmade,tiger-official -f cloud_model=gpt-6-luna \
+            -f crawl_run=51787931219 -f cloud_sellers=rockets-reps,chaosmade,tiger-official -f cloud_model=gpt-5.6-luna \
             -f max_usd=100 -f albums_per_seller=2000
