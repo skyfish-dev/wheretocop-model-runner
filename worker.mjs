@@ -425,21 +425,24 @@ async function auditAlbumQueue(mode) {
     { album_key: 'budgetshoess:161746607', source_url: 'https://budgetshoess.x.yupoo.com/albums/161746607?uid=1', reason: 'link' },
   ];
   const queue = mode === 'samples' ? samples : [];
-  if (mode === 'queue') {
+  if (mode !== 'samples') {
     let after = '';
     for (;;) {
       const response = await importerRequest({ queueAudit: { after } });
       if (!response.ok) throw Error('Queue audit returned HTTP ' + response.status);
-      const page = await response.json();
+      const data = await response.json();
+      if (data.stats) console.log('Pipeline totals: ' + JSON.stringify(data.stats));
+      const page = Array.isArray(data) ? data : data.items;
       queue.push(...page);
       if (page.length < 500) break;
       after = page.at(-1).album_key;
     }
   }
-  const rows = queue.filter(item => ['link','links','name','price'].includes(item.reason));
+  const rows = queue.filter(item => mode === 'names' ? item.reason === 'name' : ['link','links','name','price'].includes(item.reason));
   const counts = {};
   for (const item of rows) counts[item.reason] = (counts[item.reason] ?? 0) + 1;
   console.log('Queue counts: ' + JSON.stringify(counts));
+  if (mode === 'counts') return;
   mkdirSync('queue-audit', { recursive: true });
   const report = 'queue-audit/audit.ndjson';
   const naming = 'queue-audit/naming.jsonl';
@@ -494,7 +497,7 @@ async function auditAlbumQueue(mode) {
 }
 
 if (process.argv.includes('--redeliver')) {
-  if (['queue', 'samples'].includes(process.env.REDELIVER_ALBUMS)) {
+  if (['queue', 'samples', 'names', 'counts'].includes(process.env.REDELIVER_ALBUMS)) {
     await auditAlbumQueue(process.env.REDELIVER_ALBUMS);
     process.exit(process.exitCode ?? 0);
   }
