@@ -402,7 +402,7 @@ async function collectAlbums(storeUrl) {
             for (const card of fresh) pendingAlbums.set(albumKey(card.url), card);
             await scrapeAlbums(fresh, storeIdFromUrl(storeUrl));
         }
-        if (added === 0 && !expectedPages) { stopReason = 'noNewAlbums'; break; }
+        if (added === 0 && !expectedPages && !coverage) { stopReason = 'noNewAlbums'; break; }
         if (albums.length >= limit) stopReason = 'maxAlbumsPerStore';
     }
 

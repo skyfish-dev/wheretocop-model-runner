@@ -1,6 +1,6 @@
 name: Crawl Yupoo sellers
 # Replaces the Apify crawl: every seller is crawled on its own machine, in parallel, and new albums go straight
-# to the catalog importer. A crawl that runs out of time saves its place and starts a follow-up run.
+# to the catalog importer. A crawl that runs out of time saves its place for a follow-up run.
 on:
   schedule:
     - cron: '15 2 * * 0'
@@ -51,8 +51,6 @@ jobs:
       fail-fast: false
       matrix:
         seller: ${{ fromJSON(needs.plan.outputs.sellers) }}
-    outputs:
-      more: ${{ steps.crawl.outputs.more }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,8 +62,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: crawl-state/${{ matrix.seller }}
-          key: ${{ inputs.full && 'crawlfull' || 'crawl' }}-${{ matrix.seller }}-${{ github.run_id }}
-          restore-keys: ${{ inputs.full && 'crawlfull' || 'crawl' }}-${{ matrix.seller }}-
+          key: ${{ inputs.full && 'crawlverified' || 'crawl' }}-${{ matrix.seller }}-${{ github.run_id }}
+          restore-keys: ${{ inputs.full && 'crawlverified' || 'crawl' }}-${{ matrix.seller }}-
       - name: Crawl ${{ matrix.seller }}
         id: crawl
         env:
@@ -77,16 +75,20 @@ jobs:
         run: |
           export CRAWL_DEADLINE=$(( $(date +%s) * 1000 + ${CRAWL_MINUTES} * 60000 ))
           for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            node --max-old-space-size=5000 crawl.mjs ${{ matrix.seller }} && exit 0
+            status=0
+            node --max-old-space-size=5000 crawl.mjs ${{ matrix.seller }} || status=$?
+            [ "$status" -ne 0 ] || exit 0
+            [ "$status" -ne 75 ] || exit 75
             echo "Crawl stopped (attempt $attempt); resuming from saved progress"
-            [ $(( $(date +%s) * 1000 )) -lt $CRAWL_DEADLINE ] || exit 0
+            [ $(( $(date +%s) * 1000 )) -lt $CRAWL_DEADLINE ] || exit 75
           done
+          exit 1
       - name: Save crawl progress
         if: always()
         uses: actions/cache/save@v4
         with:
           path: crawl-state/${{ matrix.seller }}
-          key: ${{ inputs.full && 'crawlfull' || 'crawl' }}-${{ matrix.seller }}-${{ github.run_id }}
+          key: ${{ inputs.full && 'crawlverified' || 'crawl' }}-${{ matrix.seller }}-${{ github.run_id }}
       - name: Keep scraped rows
         if: always()
         uses: actions/upload-artifact@v4
@@ -96,20 +98,10 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-  continue:
-    needs: crawl
-    if: ${{ always() && needs.crawl.outputs.more == 'true' }}
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Start a follow-up crawl
-        run: gh workflow run crawl.yml -R ${{ github.repository }} -f publish=${{ github.event_name == 'schedule' || inputs.publish }} -f minutes=${{ inputs.minutes || 320 }} -f full=${{ inputs.full || false }} -f sellers=${{ inputs.sellers || 'kittyreps,noghost,hotdog-official,baymaxsocks,goat-official,unionkingdom,mvt-shop01,tiger-official,chaosmade,rockets-reps,firerep,eaglerep,budgetshoess,yolo66' }}
-
   name:
     needs: crawl
     # Albums of sellers that post code-only titles are named from their photos once the crawl ends (capped spend).
-    if: ${{ always() && (github.event_name == 'schedule' || inputs.publish) && needs.crawl.outputs.more != 'true' }}
+    if: ${{ needs.crawl.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

@@ -19,18 +19,8 @@ const keyValues = prefix => ({
   setValue: async (key, value) => writeFileSync(dir + '/' + prefix + '-' + key + '.json', JSON.stringify(value ?? null)),
 });
 
-// Albums already on the site are skipped. Seed: the last Apify crawl's album list, except for sellers whose albums
-// still need naming from their rows (those are crawled again so their rows are at hand); then what this crawler delivered.
-const resolveSellers = new Set(['rockets-reps', 'yolo66', 'tiger-official', 'chaosmade']);
-let known = readJson(knownFile, null);
-if (!known) {
-  known = [];
-  if (!resolveSellers.has(seller) && process.env.FULL !== 'true') {
-    const response = await fetch('https://api.apify.com/v2/key-value-stores/ZFXjWdZYkLlQuHAzc/records/RUN_ALBUMS', { signal: AbortSignal.timeout(120_000) });
-    if (response.ok) known = ((await response.json()).albums ?? []).filter(key => key.startsWith(seller + '.x.yupoo.com:'));
-  }
-  writeFileSync(knownFile, JSON.stringify(known));
-}
+// Keep the GitHub crawler's own record of albums delivered to the importer.
+const known = readJson(knownFile, []);
 const coverage = keyValues('coverage');
 await coverage.setValue('COMPLETED_ALBUMS', known);
 console.log(seller + ': ' + known.length + ' albums already known');
@@ -109,7 +99,7 @@ const input = {
   skipKnownAlbums: true,
 };
 
-const finish = async (reason, more) => {
+const finish = async (reason, more, complete = false) => {
   await deliver(true);
   // Known for next time: the seed plus every album delivered to the importer.
   const keys = new Set(known);
@@ -121,20 +111,26 @@ const finish = async (reason, more) => {
   mkdirSync('crawl-out', { recursive: true });
   writeFileSync('crawl-out/' + seller + '.jsonl', rows.map(row => JSON.stringify(row)).join('\n'));
   // Once everything is delivered, the next run starts afresh from the known list (only new albums).
-  if (!more && delivered === rows.length) {
+  const deliveredAll = process.env.PUBLISH !== 'true' || delivered === rows.length;
+  if (complete && deliveredAll && process.env.PUBLISH === 'true') {
     writeFileSync(rowsFile, ''); writeFileSync(deliveredFile, '0');
     await run.setValue('CRAWL_STATE', null);
   }
   console.log(seller + ': ' + reason + '. ' + rows.length + ' rows scraped this crawl, ' + delivered + ' delivered' + (failures ? ', ' + failures + ' batch(es) failed' : ''));
-  if (more && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'more=true\n');
-  process.exit(0);
+  const stats = await run.getValue('RUN_STATS');
+  writeFileSync('crawl-out/' + seller + '-coverage.json', JSON.stringify({ complete, deliveredAll, reason, stats }));
+  process.exit(complete && deliveredAll ? 0 : more ? 75 : 1);
 };
 // CRAWL_DEADLINE (ms since epoch) is shared by restarts of the same job, so a restart does not reset the time limit.
 const deadline = Number(process.env.CRAWL_DEADLINE) || Date.now() + minutes * 60_000;
 setTimeout(() => finish('time limit reached, continuing in a new run', true), Math.max(1000, deadline - Date.now())).unref();
 try {
   const stats = await runActor(Actor, log, input);
-  await finish('crawl ' + stats.status + ' (' + stats.albumUrls + ' albums listed, ' + stats.failed + ' failed)', false);
+  const complete = stats.status === 'complete' && !stats.passwordProtectedPages && !stats.albumsPending;
+  await finish('crawl ' + (complete ? 'complete' : 'partial') + ' (' + stats.albumUrls
+    + ' albums listed, ' + stats.failed + ' album failures, ' + stats.indexPagesFailed
+    + ' index failures, ' + stats.passwordProtectedPages + ' protected pages, '
+    + (stats.albumsPending ?? 0) + ' pending)', false, complete);
 } catch (error) {
   console.log('Crawl error: ' + error.message);
   await finish('stopped by an error', false);
