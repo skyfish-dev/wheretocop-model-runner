@@ -88,9 +88,14 @@ function candidate(row) {
 }
 
 async function photo(source) {
-  const url = new URL('https://wheretocop.vercel.app/image-proxy');
-  url.searchParams.set('url', source);
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
+  // Fetched straight from Yupoo with the seller's album as referer, the same header api/image.js sends.
+  // Going through /image-proxy billed every photo to Vercel's Fast Origin Transfer and paused the site.
+  const seller = String(source).match(/^https:\/\/photo\.yupoo\.com\/([a-z0-9][a-z0-9-]*)\//i)?.[1];
+  if (!seller) return;
+  const response = await fetch(source, {
+    headers: { accept: 'image/jpeg,image/png,image/webp', referer: 'https://' + seller.toLowerCase() + '.x.yupoo.com/' },
+    redirect: 'error', signal: AbortSignal.timeout(12_000),
+  });
   if (!response.ok || !/^image\/(?:jpeg|png|webp)\b/i.test(response.headers.get('content-type') ?? '')) return;
   const chunks = [];
   let length = 0;
