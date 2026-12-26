@@ -49,7 +49,7 @@ on:
         type: string
         default: ''
       redeliver_albums:
-        description: Comma-separated IDs, shortlinks for unresolved URLs, queue for an audit, names for naming, counts for totals, or samples for reported albums
+        description: Comma-separated IDs, shortlinks for unresolved URLs, queue for an audit, names for naming, several for ambiguous links, counts for totals, or samples for reported albums
         type: string
         default: ''
       cloud:
@@ -90,7 +90,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: ${{ inputs.cloud && 'cloud' || inputs.cloud_rename && format('cloud-rename-{0}', inputs.cloud_sellers) || inputs.redeliver && (inputs.redeliver_albums == 'counts' && 'queue-counts' || inputs.redeliver_albums == 'names' && 'queue-naming-prep' || 'redeliver') || (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
+  group: ${{ inputs.cloud && 'cloud' || inputs.cloud_rename && format('cloud-rename-{0}', inputs.cloud_sellers) || inputs.redeliver && (inputs.redeliver_albums == 'counts' && 'queue-counts' || inputs.redeliver_albums == 'names' && 'queue-naming-prep' || inputs.redeliver_albums == 'several' && 'queue-several-links' || 'redeliver') || (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
@@ -115,7 +115,7 @@ jobs:
         with:
           node-version: '22'
       - name: Download crawled rows
-        if: ${{ inputs.redeliver && inputs.redeliver_albums != 'queue' && inputs.redeliver_albums != 'samples' && inputs.redeliver_albums != 'names' && inputs.redeliver_albums != 'counts' }}
+        if: ${{ inputs.redeliver && inputs.redeliver_albums != 'queue' && inputs.redeliver_albums != 'samples' && inputs.redeliver_albums != 'names' && inputs.redeliver_albums != 'counts' && inputs.redeliver_albums != 'several' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ inputs.crawl_run }}" -R ${{ github.repository }} -p 'rows-*' -D crawl-rows
@@ -127,7 +127,7 @@ jobs:
           REDELIVER_ALBUMS: ${{ inputs.redeliver_albums }}
         run: node worker.mjs --redeliver
       - name: Save queue audit evidence and naming candidates
-        if: ${{ always() && inputs.redeliver && (inputs.redeliver_albums == 'queue' || inputs.redeliver_albums == 'samples' || inputs.redeliver_albums == 'names') }}
+        if: ${{ always() && inputs.redeliver && (inputs.redeliver_albums == 'queue' || inputs.redeliver_albums == 'samples' || inputs.redeliver_albums == 'names' || inputs.redeliver_albums == 'several') }}
         uses: actions/upload-artifact@v4
         with:
           name: rows-queue-audit

@@ -438,7 +438,8 @@ async function auditAlbumQueue(mode) {
       after = page.at(-1).album_key;
     }
   }
-  const rows = queue.filter(item => mode === 'names' ? item.reason === 'name' : ['link','links','name','price'].includes(item.reason));
+  const wanted = { names: ['name'], several: ['links'] }[mode] ?? ['link', 'links', 'name', 'price'];
+  const rows = queue.filter(item => wanted.includes(item.reason));
   const counts = {};
   for (const item of rows) counts[item.reason] = (counts[item.reason] ?? 0) + 1;
   console.log('Queue counts: ' + JSON.stringify(counts));
@@ -483,7 +484,10 @@ async function auditAlbumQueue(mode) {
           appendFileSync(report, JSON.stringify({ album: item.album_key, reason: item.reason, hasLink, photos: row.images.length }) + '\n');
           if (!hasLink || !row.images.length) return;
           if (item.reason === 'name') appendFileSync(naming, JSON.stringify(row) + '\n');
-          else fresh.push(row);
+          else {
+            if (mode === 'several') appendFileSync('queue-audit/several-links.jsonl', JSON.stringify(row) + '\n');
+            fresh.push(row);
+          }
         } catch (error) {
           fetchFailures++;
           appendFileSync(report, JSON.stringify({ album: item.album_key, reason: item.reason, error: error.message }) + '\n');
@@ -510,7 +514,7 @@ async function auditAlbumQueue(mode) {
 }
 
 if (process.argv.includes('--redeliver')) {
-  if (['queue', 'samples', 'names', 'counts'].includes(process.env.REDELIVER_ALBUMS)) {
+  if (['queue', 'samples', 'names', 'counts', 'several'].includes(process.env.REDELIVER_ALBUMS)) {
     await auditAlbumQueue(process.env.REDELIVER_ALBUMS);
     process.exit(process.exitCode ?? 0);
   }
