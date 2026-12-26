@@ -75,5 +75,6 @@ jobs:
       - name: Index waiting photos
         env:
           VISUAL_THREADS: '4'
-          INDEX_MINUTES: ${{ inputs.minutes || 50 }}
+          INDEX_MINUTES: ${{ inputs.minutes || 280 }}
+          GH_TOKEN: ${{ github.token }}
         run: node index-photos.mjs

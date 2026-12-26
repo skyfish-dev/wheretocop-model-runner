@@ -88,19 +88,30 @@ async function load(url, seller) {
 
 async function indexListings(listings) {
   const jobs = listings.flatMap(listing => listing.photos.filter(url => !listing.done.includes(keyOf(url))).map(url => ({ listing, url, key: keyOf(url) })));
+  const bySource = new Map();
+  for (const job of jobs) {
+    const source = (job.listing.seller ?? '') + ' ' + job.url;
+    if (!bySource.has(source)) bySource.set(source, job);
+    job.shared = bySource.get(source);
+  }
+  const unique = [...bySource.values()];
   let next = 0;
   await Promise.all(Array.from({ length: downloads }, async () => {
-    while (next < jobs.length) {
-      const job = jobs[next++];
+    while (next < unique.length) {
+      const job = unique[next++];
       try { job.rgb = await load(job.url, job.listing.seller); } catch (error) { job.error = error.message; }
     }
   }));
-  const ready = jobs.filter(job => job.rgb);
+  const ready = unique.filter(job => job.rgb);
   for (let index = 0; index < ready.length; index += 8) {
     const group = ready.slice(index, index + 8);
     (await vectors(group.map(job => job.rgb))).forEach((vector, n) => { group[n].vector = vector; group[n].rgb = null; });
   }
-  return { photos: ready.length, failed: jobs.filter(job => job.error).length, results: listings.map(listing => {
+  for (const job of jobs) {
+    job.vector = job.shared.vector;
+    job.error = job.shared.error;
+  }
+  return { photos: jobs.filter(job => job.vector).length, reused: jobs.length - unique.length, failed: jobs.filter(job => job.error).length, results: listings.map(listing => {
     const own = jobs.filter(job => job.listing === listing);
     const gone = new Set(own.filter(job => !job.vector && !job.error).map(job => job.key));
     return {
@@ -111,10 +122,33 @@ async function indexListings(listings) {
   }) };
 }
 
+let lastImportCheck = -Infinity;
+let importWarning;
+async function liveImportProblem() {
+  const { GITHUB_REPOSITORY, GH_TOKEN } = process.env;
+  if (!GITHUB_REPOSITORY || !GH_TOKEN) return;
+  if (Date.now() - lastImportCheck < 120_000) return importWarning;
+  lastImportCheck = Date.now();
+  try {
+    const active = await Promise.all(['crawl.yml', 'identify.yml'].map(async workflow => {
+      const response = await fetch('https://api.github.com/repos/' + GITHUB_REPOSITORY + '/actions/workflows/' + workflow + '/runs?status=in_progress&per_page=1', {
+        headers: { Authorization: 'Bearer ' + GH_TOKEN, Accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) throw Error('GitHub HTTP ' + response.status);
+      return (await response.json()).total_count > 0;
+    }));
+    importWarning = active.some(Boolean) ? 'a catalog crawl or processing run started' : undefined;
+  } catch (error) {
+    importWarning = 'catalog activity could not be checked: ' + error.message;
+  }
+  return importWarning;
+}
+
 const started = Date.now();
-let results, products = 0, photos = 0, failed = 0, badBatches = 0, trouble;
+let results, products = 0, photos = 0, failed = 0, reused = 0, badBatches = 0, trouble;
 while (true) {
-  trouble = await health.problem();
+  trouble = await liveImportProblem() ?? await health.problem();
   // Finished work is still saved, but nothing new is taken.
   const more = !trouble && Date.now() < deadline && badBatches < 3;
   if (trouble && !results) break;
@@ -124,13 +158,13 @@ while (true) {
   const rested = wait(Math.min(120_000, (Date.now() - asked) * restFactor));
   const done = await indexListings(listings);
   results = done.results;
-  products += listings.length; photos += done.photos; failed += done.failed;
+  products += listings.length; photos += done.photos; failed += done.failed; reused += done.reused;
   // When most downloads fail the photo host is refusing this machine. Stop instead of using up every product's tries.
   badBatches = done.failed > done.photos ? badBatches + 1 : 0;
   await rested;
   const rate = photos / ((Date.now() - started) / 1000);
   console.log(products + ' products, ' + photos + ' photos (' + rate.toFixed(1) + '/s)' + (failed ? ', ' + failed + ' failed downloads' : ''));
 }
-console.log('Finished: ' + products + ' products, ' + photos + ' photos in ' + Math.round((Date.now() - started) / 60_000) + ' min');
+console.log('Finished: ' + products + ' products, ' + photos + ' photos in ' + Math.round((Date.now() - started) / 60_000) + ' min; reused ' + reused + ' photo results');
 if (badBatches >= 3) { console.log('Stopped early: the photo host is refusing downloads'); process.exitCode = 1; }
 if (trouble) { console.log('Stopped early to protect the site: ' + trouble); process.exitCode = 1; }
