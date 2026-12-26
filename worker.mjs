@@ -428,7 +428,7 @@ async function auditAlbumQueue(mode) {
   if (mode !== 'samples') {
     let after = '';
     for (;;) {
-      const response = await importerRequest({ queueAudit: { after } });
+      const response = await importerRequest({ queueAudit: { after, namesOnly: mode === 'names', includeStats: mode === 'counts' } });
       if (!response.ok) throw Error('Queue audit returned HTTP ' + response.status);
       const data = await response.json();
       if (data.stats) console.log('Pipeline totals: ' + JSON.stringify(data.stats));
@@ -446,6 +446,19 @@ async function auditAlbumQueue(mode) {
   mkdirSync('queue-audit', { recursive: true });
   const report = 'queue-audit/audit.ndjson';
   const naming = 'queue-audit/naming.jsonl';
+  if (mode === 'names') {
+    const candidates = rows.flatMap(item => {
+      if (!item.purchase_url || !Array.isArray(item.images) || item.images.length < 2) return [];
+      const min = item.price_cny_min / 100;
+      const max = item.price_cny_max / 100;
+      const price = min > 0 ? 'Price: ¥' + min + (max > min ? '–¥' + max : '') + '\n' : '';
+      return [{ albumUrl: item.source_url, title: item.title, description: price + item.purchase_url, images: item.images }];
+    });
+    const eligible = candidates.filter(candidate);
+    writeFileSync(naming, eligible.map(row => JSON.stringify(row)).join('\n'));
+    console.log('Found ' + eligible.length + ' eligible naming rows out of ' + rows.length + ' waiting albums.');
+    return;
+  }
   const looksLinked = /https?:\/\/(?:(?:[\w.-]+\.)?weidian\.com\/item\.html\?[^\s]*itemID=\d{6,20}|item\.taobao\.com\/item\.htm\?[^\s]*[?&]?id=\d{6,20}|k\.youshop10\.com\/[\w=-]{4,32})/i;
   let delivered = 0, fetchFailures = 0, importFailures = 0;
   for (let offset = 0; offset < rows.length; offset += 30) {

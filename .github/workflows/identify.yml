@@ -90,7 +90,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: ${{ inputs.cloud && 'cloud' || inputs.cloud_rename && format('cloud-rename-{0}', inputs.cloud_sellers) || inputs.redeliver && (inputs.redeliver_albums == 'counts' && 'queue-counts' || 'redeliver') || (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
+  group: ${{ inputs.cloud && 'cloud' || inputs.cloud_rename && format('cloud-rename-{0}', inputs.cloud_sellers) || inputs.redeliver && (inputs.redeliver_albums == 'counts' && 'queue-counts' || inputs.redeliver_albums == 'names' && 'queue-naming-prep' || 'redeliver') || (inputs.reimport || inputs.price) && 'catalog-upkeep' || github.event.schedule == '0 6 * * *' && 'search' || inputs.auth_only && 'auth-check' || inputs.corrections && 'corrections' || inputs.search && 'search' || inputs.rename && 'rename' || 'album-identification' }}
   cancel-in-progress: false
 
 jobs:
