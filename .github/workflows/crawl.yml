@@ -18,6 +18,10 @@ on:
         description: Crawl time per run before saving progress and continuing in a new run
         type: number
         default: 320
+      full:
+        description: Crawl every album again, also those already on the site (fixes old rows with missing links)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,13 +64,14 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: crawl-state/${{ matrix.seller }}
-          key: crawl-${{ matrix.seller }}-${{ github.run_id }}
-          restore-keys: crawl-${{ matrix.seller }}-
+          key: ${{ inputs.full && 'crawlfull' || 'crawl' }}-${{ matrix.seller }}-${{ github.run_id }}
+          restore-keys: ${{ inputs.full && 'crawlfull' || 'crawl' }}-${{ matrix.seller }}-
       - name: Crawl ${{ matrix.seller }}
         id: crawl
         env:
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
           CRAWL_MINUTES: ${{ inputs.minutes || 320 }}
+          FULL: ${{ inputs.full && 'true' || 'false' }}
         # Long crawls grow in memory (the Apify actor restarted itself for the same reason). Progress is on disk, so a
         # crashed crawl restarts and resumes where it stopped, within the same time limit.
         run: |
@@ -81,7 +86,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: crawl-state/${{ matrix.seller }}
-          key: crawl-${{ matrix.seller }}-${{ github.run_id }}
+          key: ${{ inputs.full && 'crawlfull' || 'crawl' }}-${{ matrix.seller }}-${{ github.run_id }}
       - name: Keep scraped rows
         if: always()
         uses: actions/upload-artifact@v4
@@ -99,7 +104,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Start a follow-up crawl
-        run: gh workflow run crawl.yml -R ${{ github.repository }} -f publish=${{ github.event_name == 'schedule' || inputs.publish }} -f minutes=${{ inputs.minutes || 320 }} -f sellers=${{ inputs.sellers || 'kittyreps,noghost,hotdog-official,baymaxsocks,goat-official,unionkingdom,mvt-shop01,tiger-official,chaosmade,rockets-reps,firerep,eaglerep,budgetshoess,yolo66' }}
+        run: gh workflow run crawl.yml -R ${{ github.repository }} -f publish=${{ github.event_name == 'schedule' || inputs.publish }} -f minutes=${{ inputs.minutes || 320 }} -f full=${{ inputs.full || false }} -f sellers=${{ inputs.sellers || 'kittyreps,noghost,hotdog-official,baymaxsocks,goat-official,unionkingdom,mvt-shop01,tiger-official,chaosmade,rockets-reps,firerep,eaglerep,budgetshoess,yolo66' }}
 
   name:
     needs: crawl
