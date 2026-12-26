@@ -419,6 +419,8 @@ if (process.argv.includes('--reimport') || process.argv.includes('--price')) {
 // dashes, several links per album) reach albums already crawled. REDELIVER_SELLERS limits it to some sellers.
 async function auditAlbumQueue(mode) {
   const { mkdirSync, appendFileSync } = await import('node:fs');
+  const auditKeys = new Set((process.env.AUDIT_KEYS || '').split(',').map(key => key.trim()).filter(Boolean));
+  if (mode === 'targeted' && !auditKeys.size) throw Error('AUDIT_KEYS is required for a targeted queue audit.');
   const { parseAlbumPage } = await import('./crawler/yupoo.js');
   const samples = [
     { album_key: 'eaglerep:268292981', source_url: 'https://eaglerep.x.yupoo.com/albums/268292981?uid=1', reason: 'link' },
@@ -439,7 +441,7 @@ async function auditAlbumQueue(mode) {
     }
   }
   const wanted = { names: ['name'], several: ['links'] }[mode] ?? ['link', 'links', 'name', 'price'];
-  const rows = queue.filter(item => wanted.includes(item.reason));
+  const rows = queue.filter(item => wanted.includes(item.reason) && (!auditKeys.size || auditKeys.has(item.album_key)));
   const counts = {};
   for (const item of rows) counts[item.reason] = (counts[item.reason] ?? 0) + 1;
   console.log('Queue counts: ' + JSON.stringify(counts));
@@ -514,7 +516,7 @@ async function auditAlbumQueue(mode) {
 }
 
 if (process.argv.includes('--redeliver')) {
-  if (['queue', 'samples', 'names', 'counts', 'several'].includes(process.env.REDELIVER_ALBUMS)) {
+  if (['queue', 'samples', 'names', 'counts', 'several', 'targeted'].includes(process.env.REDELIVER_ALBUMS)) {
     await auditAlbumQueue(process.env.REDELIVER_ALBUMS);
     process.exit(process.exitCode ?? 0);
   }

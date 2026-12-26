@@ -49,7 +49,11 @@ on:
         type: string
         default: ''
       redeliver_albums:
-        description: Comma-separated IDs, shortlinks for unresolved URLs, queue for an audit, names for naming, several for ambiguous links, counts for totals, or samples for reported albums
+        description: Comma-separated IDs, shortlinks for unresolved URLs, queue for an audit, names for naming, several for ambiguous links, targeted for a checkpoint retry, counts for totals, or samples for reported albums
+        type: string
+        default: ''
+      audit_keys:
+        description: Comma-separated seller:album keys when redeliver_albums is targeted
         type: string
         default: ''
       cloud:
@@ -115,7 +119,7 @@ jobs:
         with:
           node-version: '22'
       - name: Download crawled rows
-        if: ${{ inputs.redeliver && inputs.redeliver_albums != 'queue' && inputs.redeliver_albums != 'samples' && inputs.redeliver_albums != 'names' && inputs.redeliver_albums != 'counts' && inputs.redeliver_albums != 'several' }}
+        if: ${{ inputs.redeliver && inputs.redeliver_albums != 'queue' && inputs.redeliver_albums != 'samples' && inputs.redeliver_albums != 'names' && inputs.redeliver_albums != 'counts' && inputs.redeliver_albums != 'several' && inputs.redeliver_albums != 'targeted' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ inputs.crawl_run }}" -R ${{ github.repository }} -p 'rows-*' -D crawl-rows
@@ -125,9 +129,10 @@ jobs:
           CRAWL_ROWS_DIR: crawl-rows
           REDELIVER_SELLERS: ${{ inputs.redeliver_sellers }}
           REDELIVER_ALBUMS: ${{ inputs.redeliver_albums }}
+          AUDIT_KEYS: ${{ inputs.audit_keys }}
         run: node worker.mjs --redeliver
       - name: Save queue audit evidence and naming candidates
-        if: ${{ always() && inputs.redeliver && (inputs.redeliver_albums == 'queue' || inputs.redeliver_albums == 'samples' || inputs.redeliver_albums == 'names' || inputs.redeliver_albums == 'several') }}
+        if: ${{ always() && inputs.redeliver && (inputs.redeliver_albums == 'queue' || inputs.redeliver_albums == 'samples' || inputs.redeliver_albums == 'names' || inputs.redeliver_albums == 'several' || inputs.redeliver_albums == 'targeted') }}
         uses: actions/upload-artifact@v4
         with:
           name: rows-queue-audit
