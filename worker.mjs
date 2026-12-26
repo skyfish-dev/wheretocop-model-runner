@@ -417,7 +417,87 @@ if (process.argv.includes('--reimport') || process.argv.includes('--price')) {
 
 // Send saved crawl rows (CRAWL_ROWS_DIR) to the importer again, with no AI, so new import rules (short links with
 // dashes, several links per album) reach albums already crawled. REDELIVER_SELLERS limits it to some sellers.
+async function auditAlbumQueue(mode) {
+  const { mkdirSync, appendFileSync } = await import('node:fs');
+  const { parseAlbumPage } = await import('./crawler/yupoo.js');
+  const samples = [
+    { album_key: 'eaglerep:268292981', source_url: 'https://eaglerep.x.yupoo.com/albums/268292981?uid=1', reason: 'link' },
+    { album_key: 'budgetshoess:161746607', source_url: 'https://budgetshoess.x.yupoo.com/albums/161746607?uid=1', reason: 'link' },
+  ];
+  const queue = mode === 'samples' ? samples : [];
+  if (mode === 'queue') {
+    let after = '';
+    for (;;) {
+      const response = await importerRequest({ queueAudit: { after } });
+      if (!response.ok) throw Error('Queue audit returned HTTP ' + response.status);
+      const page = await response.json();
+      queue.push(...page);
+      if (page.length < 500) break;
+      after = page.at(-1).album_key;
+    }
+  }
+  const rows = queue.filter(item => ['link','links','name','price'].includes(item.reason));
+  const counts = {};
+  for (const item of rows) counts[item.reason] = (counts[item.reason] ?? 0) + 1;
+  console.log('Queue counts: ' + JSON.stringify(counts));
+  mkdirSync('queue-audit', { recursive: true });
+  const report = 'queue-audit/audit.ndjson';
+  const naming = 'queue-audit/naming.jsonl';
+  const looksLinked = /https?:\/\/(?:(?:[\w.-]+\.)?weidian\.com\/item\.html\?[^\s]*itemID=\d{6,20}|item\.taobao\.com\/item\.htm\?[^\s]*[?&]?id=\d{6,20}|k\.youshop10\.com\/[\w=-]{4,32})/i;
+  let delivered = 0, fetchFailures = 0, importFailures = 0;
+  for (let offset = 0; offset < rows.length; offset += 30) {
+    const chunk = rows.slice(offset, offset + 30);
+    const fresh = [];
+    for (let index = 0; index < chunk.length; index += 4) {
+      await Promise.all(chunk.slice(index, index + 4).map(async item => {
+        try {
+          const url = new URL(item.source_url);
+          const [seller, id] = item.album_key.split(':');
+          if (url.origin !== 'https://' + seller + '.x.yupoo.com' || url.pathname !== '/albums/' + id) throw Error('Invalid album URL');
+          let response;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
+            if (response.ok || response.status === 404) break;
+            await response.body?.cancel();
+            await new Promise(resolve => setTimeout(resolve, 2000 * (attempt + 1)));
+          }
+          if (!response.ok) throw Error('Yupoo HTTP ' + response.status);
+          const row = parseAlbumPage(await response.text(), { url: url.href, title: item.title }, { store: seller });
+          const hasLink = looksLinked.test(row.description);
+          appendFileSync(report, JSON.stringify({ album: item.album_key, reason: item.reason, hasLink, photos: row.images.length }) + '\n');
+          if (!hasLink || !row.images.length) return;
+          if (item.reason === 'name') appendFileSync(naming, JSON.stringify(row) + '\n');
+          else fresh.push(row);
+        } catch (error) {
+          fetchFailures++;
+          appendFileSync(report, JSON.stringify({ album: item.album_key, reason: item.reason, error: error.message }) + '\n');
+        }
+      }));
+      await new Promise(resolve => setTimeout(resolve, 400));
+    }
+    if (!fresh.length) continue;
+    const payload = { crawlRows: fresh, crawlId: 'queue-audit-' + process.env.GITHUB_RUN_ID + '-' + offset, observedAt: new Date().toISOString() };
+    let ok = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const response = await importerRequest(payload);
+        console.log('Audit submitted ' + fresh.length + ' rows: HTTP ' + response.status + ' ' + (await response.text()).slice(0, 160));
+        if (response.ok) { ok = true; break; }
+      } catch (error) { console.log('Audit import request: ' + error.message); }
+      await new Promise(resolve => setTimeout(resolve, 15000 * (attempt + 1)));
+    }
+    if (ok) delivered += fresh.length;
+    else importFailures += fresh.length;
+  }
+  console.log('Audit checked ' + rows.length + ', sent ' + delivered + ', fetch failures ' + fetchFailures + ', import failures ' + importFailures);
+  if (fetchFailures || importFailures) process.exitCode = 1;
+}
+
 if (process.argv.includes('--redeliver')) {
+  if (['queue', 'samples'].includes(process.env.REDELIVER_ALBUMS)) {
+    await auditAlbumQueue(process.env.REDELIVER_ALBUMS);
+    process.exit(process.exitCode ?? 0);
+  }
   const { readdirSync, statSync } = await import('node:fs');
   const dir = process.env.CRAWL_ROWS_DIR;
   const sellers = new Set((process.env.REDELIVER_SELLERS || '').split(',').map(s => s.trim()).filter(Boolean));

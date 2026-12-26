@@ -49,7 +49,7 @@ on:
         type: string
         default: ''
       redeliver_albums:
-        description: Comma-separated Yupoo album IDs, shortlinks for unresolved short URLs, or empty for all
+        description: Comma-separated IDs, shortlinks for unresolved URLs, queue for an audit, or samples for reported albums
         type: string
         default: ''
       cloud:
@@ -115,7 +115,7 @@ jobs:
         with:
           node-version: '22'
       - name: Download crawled rows
-        if: ${{ inputs.redeliver }}
+        if: ${{ inputs.redeliver && inputs.redeliver_albums != 'queue' && inputs.redeliver_albums != 'samples' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ inputs.crawl_run }}" -R ${{ github.repository }} -p 'rows-*' -D crawl-rows
@@ -126,6 +126,13 @@ jobs:
           REDELIVER_SELLERS: ${{ inputs.redeliver_sellers }}
           REDELIVER_ALBUMS: ${{ inputs.redeliver_albums }}
         run: node worker.mjs --redeliver
+      - name: Save queue audit evidence and naming candidates
+        if: ${{ always() && inputs.redeliver && (inputs.redeliver_albums == 'queue' || inputs.redeliver_albums == 'samples') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rows-queue-audit
+          path: queue-audit/
+          retention-days: 7
       - name: Re-import and price the catalog
         if: ${{ !inputs.redeliver || inputs.price }}
         env:
