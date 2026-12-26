@@ -138,6 +138,22 @@ jobs:
         env:
           RUN_ID: ${{ inputs.run_id }}
         run: node worker.mjs ${{ inputs.reimport && '--reimport' || '--price' }}
+  queue-naming:
+    needs: upkeep
+    if: ${{ always() && inputs.redeliver && inputs.redeliver_albums == 'queue' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rows-queue-audit
+          path: queue-audit
+      - name: Start naming for the audited backlog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -s queue-audit/naming.jsonl ]; then
+            gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f crawl_run=${{ github.run_id }} -f cloud_sellers=yolo66,tiger-official,chaosmade,rockets-reps -f albums_per_seller=50000 -f max_usd=3
+          fi
   search:
     if: ${{ (!inputs.cloud_rename && inputs.search && !inputs.cloud && !inputs.corrections && !inputs.reimport && !inputs.price && !inputs.redeliver) || github.event.schedule == '0 6 * * *' }}
     runs-on: ubuntu-latest
