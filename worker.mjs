@@ -751,15 +751,33 @@ if (process.argv.includes('--cloud')) {
   }
   console.log(items.length + ' albums to name with ' + cloudModel + ' (this run: up to ' + maxAlbums + ', $' + maxUsd + ' cap)');
   let pending = {}, named = 0, tried = 0, stop = false, delivering = Promise.resolve();
+  let failedDeliveries = 0;
   const deliver = () => {
-    const results = pending; pending = {};
-    if (process.env.PUBLISH !== 'true' || !Object.keys(results).length) return;
+    const results = pending;
+    pending = {};
+    const resultKeys = Object.keys(results);
+    if (process.env.PUBLISH !== 'true' || !resultKeys.length) return;
     delivering = delivering.then(async () => {
-      const response = await importerRequest(fromCrawl
-        ? { crawlRows: Object.keys(results).map(key => rowOf.get(key)), crawlId: 'names-' + (process.env.GITHUB_RUN_ID || 'local'), observedAt: new Date().toISOString(), modelResults: results }
-        : { eventType, resource, modelResults: results });
-      console.log('Delivered ' + Object.keys(results).length + ': HTTP ' + response.status + ' ' + (await response.text()).slice(0, 120));
-    }).catch(error => console.log('Delivery failed: ' + error.message));
+      const payload = fromCrawl
+        ? { crawlRows: resultKeys.map(key => rowOf.get(key)), crawlId: 'names-' + (process.env.GITHUB_RUN_ID || 'local'), observedAt: new Date().toISOString(), modelResults: results }
+        : { eventType, resource, modelResults: results };
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        try {
+          const response = await importerRequest(payload);
+          console.log('Delivered ' + resultKeys.length + ': HTTP ' + response.status + ' ' + (await response.text()).slice(0, 120));
+          if (response.ok) {
+            for (const key of resultKeys) done.add(doneKey(key));
+            writeFileSync(doneFile, JSON.stringify([...done]));
+            return;
+          }
+          if (response.status < 500 && response.status !== 429) break;
+        } catch (error) {
+          console.log('Delivery failed: ' + error.message);
+        }
+        if (attempt < 4) await new Promise(resolve => setTimeout(resolve, attempt * 15000));
+      }
+      failedDeliveries += resultKeys.length;
+    });
   };
   const queue = items.slice(0, maxAlbums);
   const startedAt = Date.now();
@@ -775,7 +793,7 @@ if (process.argv.includes('--cloud')) {
       });
       tried++;
       if (result === undefined) continue;
-      done.add(doneKey(item.key));
+      if (!result || process.env.PUBLISH !== 'true') done.add(doneKey(item.key));
       if (result) { named++; pending[item.key] = result; if (process.env.PUBLISH === 'true' && named % 25 === 0) console.log(item.key + ': ' + result.title); }
       if (Object.keys(pending).length >= 100) { deliver(); writeFileSync(doneFile, JSON.stringify([...done])); writeSpent(); }
       if (tried % 200 === 0) console.log(tried + ' tried, ' + named + ' named, $' + cloudSpent.toFixed(3) + ' spent');
@@ -790,6 +808,7 @@ if (process.argv.includes('--cloud')) {
   if (process.env.GITHUB_OUTPUT && more) (await import('node:fs')).appendFileSync(process.env.GITHUB_OUTPUT, 'more=true\n');
   console.log(queue.length + ' albums left; spent so far in total $' + cloudSpent.toFixed(3) + (more ? ' — continuing in a new run' : ''));
   console.log('Done: ' + tried + ' tried, ' + named + ' named, about $' + cloudSpent.toFixed(3) + ' spent');
+  if (failedDeliveries) throw Error(failedDeliveries + ' names were not delivered and remain eligible for retry.');
   process.exit(0);
 }
 
