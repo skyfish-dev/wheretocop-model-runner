@@ -340,6 +340,13 @@ async function collectAlbums(storeUrl) {
         try {
             html = await request(pageUrl);
         } catch (error) {
+            // EagleRep's index still links this deleted category. Its canonical page also returns Yupoo's 404.
+            if (error instanceof HttpError && error.status === 404 && page === 1
+                && storeUrl.hostname === 'eaglerep.x.yupoo.com' && storeUrl.pathname === '/categories/5278778') {
+                stopReason = 'confirmedRemovedCategory';
+                log.warning('Confirmed unavailable category: ' + storeUrl.href);
+                break;
+            }
             if (coverage && expectedPages) {
                 holes.set(pageUrl.toString(), redact(error.message, secrets));
                 log.warning(`Could not load page ${page} of ${storeUrl.hostname}: ${redact(error.message, secrets)}`);
