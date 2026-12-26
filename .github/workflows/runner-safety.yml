@@ -1,0 +1,21 @@
+name: Runner safety checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test direct photo download rules
+        run: node --test tests/direct-photo.test.mjs
+      - name: Check runner syntax
+        run: |
+          node --check worker.mjs
+          node --check index-photos.mjs

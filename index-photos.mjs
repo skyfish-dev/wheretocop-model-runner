@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { siteHealth } from './site-health.mjs';
+import { directPhotoURL, fetchDirectPhoto, boundedPhotoBytes } from './direct-photo.mjs';
 const { model, pixels, vectors, toText } = createRequire(import.meta.url)('./visual/photo-vectors.js');
 
 const site = process.env.INDEX_SITE || 'https://wheretocop.vercel.app/api/visual-index';
@@ -44,7 +45,7 @@ async function call(body) {
       }
       const problem = Error('The site answered HTTP ' + response.status + ' ' + (await response.text()).slice(0, 160));
       // The site refuses this identity, model or data; asking again cannot help.
-      problem.final = [400, 401, 409].includes(response.status);
+      problem.final = [400, 401, 402, 403, 409, 429].includes(response.status);
       throw problem;
     } catch (error) {
       if (error.final) throw error;
@@ -60,13 +61,15 @@ const keyOf = url => url.match(/^https:\/\/photo\.yupoo\.com\/[A-Za-z0-9-]+\/([A
 
 // Resolves to pixels, or null when the photo no longer exists or is not a picture. Throws when it may work later.
 async function load(url, seller) {
+  // Fail before retrying a proxied URL. The listing remains eligible for a future direct download.
+  directPhotoURL(url, site);
   const small = url.replace(/^(https:\/\/photo\.yupoo\.com\/[^/]+\/[^/]+\/)(?:medium|big)\./, '$1small.');
   for (const source of new Set([small, url])) {
     let response;
     for (let attempt = 1; ; attempt++) {
       try {
-        response = await fetch(source, { headers: { accept: 'image/jpeg,image/png,image/webp', ...(seller && { referer: 'https://' + seller + '.x.yupoo.com/' }) },
-          redirect: 'error', signal: AbortSignal.timeout(15_000) });
+        response = await fetchDirectPhoto(source, { headers: { accept: 'image/jpeg,image/png,image/webp', ...(seller && { referer: 'https://' + seller + '.x.yupoo.com/' }) },
+          signal: AbortSignal.timeout(15_000) }, { site });
         if (response.status < 429 || attempt === 3) break;
         await response.body?.cancel();
       } catch (error) { if (attempt === 3) throw Error('Photo download failed: ' + error.name); }
@@ -75,7 +78,8 @@ async function load(url, seller) {
     if ([403, 404, 410].includes(response.status)) { await response.body?.cancel(); continue; }
     if (!response.ok) throw Error('Photo download returned HTTP ' + response.status);
     if (!/^image\//.test(response.headers.get('content-type') ?? '')) { await response.body?.cancel(); continue; }
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const bytes = await boundedPhotoBytes(response, 10 * 1024 * 1024);
+    if (!bytes) continue;
     const rgb = await pixels(bytes).catch(() => null);
     if (rgb) return rgb;
   }

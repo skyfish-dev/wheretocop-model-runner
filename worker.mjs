@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fetchDirectPhoto, boundedPhotoBytes } from './direct-photo.mjs';
 
 // The private crawler and its task; the public actor's last runs are still accepted.
 const tasks = new Set(['kI65wUym76RhN9yat', 'mF7TaaJ1fyuoCtb4M']);
@@ -92,27 +93,19 @@ async function photo(source) {
   // Going through /image-proxy billed every photo to Vercel's Fast Origin Transfer and paused the site.
   const seller = String(source).match(/^https:\/\/photo\.yupoo\.com\/([a-z0-9][a-z0-9-]*)\//i)?.[1];
   if (!seller) return;
-  const response = await fetch(source, {
+  const response = await fetchDirectPhoto(source, {
     headers: { accept: 'image/jpeg,image/png,image/webp', referer: 'https://' + seller.toLowerCase() + '.x.yupoo.com/' },
     redirect: 'error', signal: AbortSignal.timeout(12_000),
   });
-  if (!response.ok || !/^image\/(?:jpeg|png|webp)\b/i.test(response.headers.get('content-type') ?? '')) return;
-  const chunks = [];
-  let length = 0;
-  for await (const chunk of response.body) {
-    length += chunk.length;
-    if (length > 5 * 1024 * 1024) return;
-    chunks.push(chunk);
-  }
-  return length ? Buffer.concat(chunks) : undefined;
+  if (!response.ok || !/^image\/(?:jpeg|png|webp)\b/i.test(response.headers.get('content-type') ?? '')) { await response.body?.cancel(); return; }
+  return boundedPhotoBytes(response);
 }
 
 // Weidian's image CDN serves product photos without hotlink checks; fetched directly, capped at 5 MB.
 async function directPhoto(source) {
-  const response = await fetch(source, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
-  if (!response.ok || !/^image\/(?:jpeg|png|webp)\b/i.test(response.headers.get('content-type') ?? '')) return;
-  const bytes = Buffer.from(await response.arrayBuffer());
-  return bytes.length && bytes.length <= 5 * 1024 * 1024 ? bytes : undefined;
+  const response = await fetchDirectPhoto(source, { signal: AbortSignal.timeout(12_000) });
+  if (!response.ok || !/^image\/(?:jpeg|png|webp)\b/i.test(response.headers.get('content-type') ?? '')) { await response.body?.cancel(); return; }
+  return boundedPhotoBytes(response);
 }
 
 async function identify(item) {
