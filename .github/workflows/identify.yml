@@ -48,6 +48,10 @@ on:
         description: Comma-separated sellers to re-deliver (empty means all in the crawl)
         type: string
         default: ''
+      redeliver_albums:
+        description: Comma-separated Yupoo album IDs to re-deliver (empty means all selected albums)
+        type: string
+        default: ''
       cloud:
         description: Name code-only albums from their photos with a paid vision model (Yunqiao)
         type: boolean
@@ -120,6 +124,7 @@ jobs:
         env:
           CRAWL_ROWS_DIR: crawl-rows
           REDELIVER_SELLERS: ${{ inputs.redeliver_sellers }}
+          REDELIVER_ALBUMS: ${{ inputs.redeliver_albums }}
         run: node worker.mjs --redeliver
       - name: Re-import and price the catalog
         if: ${{ !inputs.redeliver || inputs.price }}

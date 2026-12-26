@@ -421,6 +421,7 @@ if (process.argv.includes('--redeliver')) {
   const { readdirSync, statSync } = await import('node:fs');
   const dir = process.env.CRAWL_ROWS_DIR;
   const sellers = new Set((process.env.REDELIVER_SELLERS || '').split(',').map(s => s.trim()).filter(Boolean));
+  const albums = new Set((process.env.REDELIVER_ALBUMS || '').split(',').map(s => s.trim()).filter(Boolean));
   const files = [];
   const walk = path => { for (const name of readdirSync(path)) { const full = path + '/' + name; if (statSync(full).isDirectory()) walk(full); else if (name.endsWith('.jsonl')) files.push(full); } };
   walk(dir);
@@ -428,8 +429,8 @@ if (process.argv.includes('--redeliver')) {
   for (const file of files) for (const line of readFileSync(file, 'utf8').split('\n')) {
     if (!line.trim()) continue;
     let row; try { row = JSON.parse(line); } catch { continue; }
-    const seller = String(row.albumUrl ?? row.sourceUrl ?? row.url ?? '').match(/^https:\/\/([\w-]+)\.x\.yupoo\.com\//)?.[1];
-    if (seller && (!sellers.size || sellers.has(seller))) rows.push(row);
+    const match = String(row.albumUrl ?? row.sourceUrl ?? row.url ?? '').match(/^https:\/\/([\w-]+)\.x\.yupoo\.com\/albums\/(\d+)(?=[/?#]|$)/);
+    if (match && (!sellers.size || sellers.has(match[1])) && (!albums.size || albums.has(match[2]))) rows.push(row);
   }
   console.log('Re-delivering ' + rows.length + ' rows from ' + files.length + ' files');
   await (await import('./shortlinks.mjs')).expandShortLinks(rows);
@@ -448,6 +449,7 @@ if (process.argv.includes('--redeliver')) {
     await new Promise(r => setTimeout(r, 5_000));
   }
   console.log('Re-delivered ' + sent + ' of ' + rows.length + ' rows.');
+  if (sent !== rows.length || (albums.size && !rows.length)) throw Error('Requested crawl rows were not all delivered.');
   process.exit(0);
 }
 

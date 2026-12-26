@@ -6,6 +6,12 @@ const pattern = /https?:\/\/k\.youshop10\.com\/[A-Za-z0-9_=-]{4,32}/g;
 const cacheFile = 'shortlinks-cache.json';
 const cache = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {};
 
+// YOLO's LAB Superstar II albums share a mistyped short link. The corrected destination
+// was verified against the batch name and style codes on the Weidian item page.
+const verifiedShortLinks = { V3837czQ9: '7878861706' };
+const verifiedItem = link => verifiedShortLinks[new URL(link).pathname.slice(1)];
+const itemId = link => verifiedItem(link) ?? cache[link];
+
 async function resolve(link) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -22,7 +28,7 @@ async function resolve(link) {
 }
 
 export async function expandShortLinks(rows) {
-  const links = [...new Set(rows.flatMap(row => String(row.description ?? '').match(pattern) ?? []))].filter(link => !(link in cache));
+  const links = [...new Set(rows.flatMap(row => String(row.description ?? '').match(pattern) ?? []))].filter(link => !verifiedItem(link) && !(link in cache));
   for (let index = 0; index < links.length; index += 12) {
     await Promise.all(links.slice(index, index + 12).map(async link => { const id = await resolve(link); if (id !== undefined) cache[link] = id; }));
   }
@@ -30,7 +36,7 @@ export async function expandShortLinks(rows) {
   let changed = 0;
   for (const row of rows) {
     const description = String(row.description ?? '');
-    const next = description.replace(pattern, link => cache[link] ? 'https://weidian.com/item.html?itemID=' + cache[link] : link);
+    const next = description.replace(pattern, link => itemId(link) ? 'https://weidian.com/item.html?itemID=' + itemId(link) : link);
     if (next !== description) { row.description = next; changed++; }
   }
   if (links.length) console.log('Short links: ' + links.filter(l => cache[l]).length + ' of ' + links.length + ' resolved; ' + changed + ' rows rewritten');
