@@ -3,6 +3,7 @@
 // Usage: node crawl.mjs <seller>. Album rows go to the importer in batches (PUBLISH=true) as they are scraped.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { runActor } from './crawler/runner.js';
+import { expandShortLinks } from './shortlinks.mjs';
 
 const seller = process.argv[2];
 if (!/^[a-z0-9-]{2,40}$/.test(seller ?? '')) throw Error('Usage: node crawl.mjs <seller>');
@@ -58,7 +59,7 @@ function deliver(all = false) {
   if (process.env.PUBLISH !== 'true') return sending;
   sending = sending.then(async () => {
     while (rows.length - delivered >= (all ? 1 : 500)) {
-      const batch = rows.slice(delivered, delivered + 500);
+      const batch = await expandShortLinks(rows.slice(delivered, delivered + 500));
       let ok = false;
       for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
         try {

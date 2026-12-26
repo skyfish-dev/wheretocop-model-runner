@@ -434,6 +434,7 @@ if (process.argv.includes('--redeliver')) {
     if (seller && (!sellers.size || sellers.has(seller))) rows.push(row);
   }
   console.log('Re-delivering ' + rows.length + ' rows from ' + files.length + ' files');
+  await (await import('./shortlinks.mjs')).expandShortLinks(rows);
   let sent = 0;
   for (let offset = 0; offset < rows.length; offset += 500) {
     const batch = { crawlRows: rows.slice(offset, offset + 500), crawlId: 'redeliver-' + (process.env.GITHUB_RUN_ID || 'local') + '-' + offset, observedAt: new Date().toISOString() };
