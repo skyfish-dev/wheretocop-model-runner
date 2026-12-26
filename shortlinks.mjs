@@ -8,8 +8,8 @@ const cache = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')
 
 // YOLO's LAB Superstar II albums share a mistyped short link. The corrected destination
 // was verified against the batch name and style codes on the Weidian item page.
-const verifiedShortLinks = { V3837czQ9: '7878861706' };
-const verifiedItem = link => verifiedShortLinks[new URL(link).pathname.slice(1)];
+const verifiedShortLinks = new Map([['V3837czQ9', '7878861706']]);
+const verifiedItem = link => verifiedShortLinks.get(new URL(link).pathname.slice(1));
 const itemId = link => verifiedItem(link) ?? cache[link];
 
 async function resolve(link) {
@@ -20,7 +20,7 @@ async function resolve(link) {
       const target = new URL(response.headers.get('location') ?? '', link);
       const id = target.searchParams.get('itemID');
       if (target.protocol === 'https:' && /(?:^|\.)weidian\.com$/i.test(target.hostname) && /^\d{6,20}$/.test(id ?? '')) return id;
-      if (response.status >= 300 && response.status < 400) return null;
+      if (response.status === 404 || response.status === 410 || (response.status >= 300 && response.status < 400)) return null;
     } catch {}
     await new Promise(r => setTimeout(r, 2000 * (attempt + 1)));
   }
