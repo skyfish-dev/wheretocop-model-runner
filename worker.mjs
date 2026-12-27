@@ -88,6 +88,15 @@ function candidate(row) {
   } catch {}
 }
 
+// An album the importer itself put in the "needs a name" queue: any seller, and whatever its title looks like.
+function queuedAlbum(row) {
+  const [, seller, id] = String(row.albumUrl ?? '').match(/^https:\/\/([a-z0-9][a-z0-9-]*)\.x\.yupoo\.com\/albums\/(\d+)(?=[/?#]|$)/) ?? [];
+  const title = String(row.title ?? '').normalize('NFKC');
+  if (!id || /how to|contact|giveaway|announcement|size chart|whatsapp|^all items$/i.test(title)) return;
+  const photos = [...new Set(row.images ?? [])].filter(url => typeof url === 'string' && url.startsWith('https://photo.yupoo.com/' + seller + '/'));
+  if (photos.length >= 2) return { seller, key: seller + ':' + id, photos, title: title.slice(0, 200) };
+}
+
 async function photo(source) {
   // Fetched straight from Yupoo with the seller's album as referer, the same header api/image.js sends.
   // Going through /image-proxy billed every photo to Vercel's Fast Origin Transfer and paused the site.
@@ -172,8 +181,8 @@ const fillerWords = new Set('dior nike air jordan adidas yeezy new balance nb as
 
 async function liveCatalog() {
   const items = [];
-  for (let offset = 0; offset < 50000; offset += 72) {
-    const response = await fetch('https://wheretocop.vercel.app/api/catalog?sort=newest&limit=72&offset=' + offset, { signal: AbortSignal.timeout(30000) });
+  for (let offset = 0; offset < 200000; offset += 72) {
+    const response = await fetch('https://wheretocop.vercel.app/api/catalog?sort=recent&limit=72&offset=' + offset, { signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw Error('Catalog returned HTTP ' + response.status);
     const page = await response.json();
     items.push(...page.items);
@@ -457,7 +466,7 @@ async function auditAlbumQueue(mode) {
       const price = min > 0 ? 'Price: ¥' + min + (max > min ? '–¥' + max : '') + '\n' : '';
       return [{ albumUrl: item.source_url, title: item.title, description: price + item.purchase_url, images: item.images }];
     });
-    const eligible = candidates.filter(candidate);
+    const eligible = candidates.filter(queuedAlbum);
     writeFileSync(naming, eligible.map(row => JSON.stringify(row)).join('\n'));
     console.log('Found ' + eligible.length + ' eligible naming rows out of ' + rows.length + ' waiting albums.');
     return;
@@ -852,11 +861,13 @@ if (process.argv.includes('--cloud')) {
   const retry = process.env.CLOUD_RETRY === 'true';
   const photoKey = url => String(url).replace(/^https?:\/\//, '').replace(/\/(?:small|medium|big|square)\.\w+$/i, '');
   const livePhotos = retry ? new Set((await liveCatalog()).flatMap(item => (item.images ?? []).map(photoKey))) : new Set();
-  const doneKey = key => (retry ? (process.env.CLOUD_RETRY_TAG || 'retry') + ':' : '') + key;
+  // CLOUD_QUEUE: the rows are the live "needs a name" queue. Each model tries each of its albums once, whatever earlier runs did.
+  const fromQueue = process.env.CLOUD_QUEUE === 'true';
+  const doneKey = key => (fromQueue ? 'queue-' + cloudModel + ':' : retry ? (process.env.CLOUD_RETRY_TAG || 'retry') + ':' : '') + key;
   const take = row => {
-    const item = candidate(row);
-    if (!item || !only.has(item.seller) || keys.has(item.key) || done.has(doneKey(item.key)) || !ofShard(item.key)) return;
-    if (retry && (!done.has(item.key) || item.photos.some(url => livePhotos.has(photoKey(url))))) return;
+    const item = fromQueue ? queuedAlbum(row) : candidate(row);
+    if (!item || (!fromQueue && !only.has(item.seller)) || keys.has(item.key) || done.has(doneKey(item.key)) || !ofShard(item.key)) return;
+    if (retry && !fromQueue && (!done.has(item.key) || item.photos.some(url => livePhotos.has(photoKey(url))))) return;
     keys.add(item.key);
     items.push(item);
     rowOf.set(item.key, row);

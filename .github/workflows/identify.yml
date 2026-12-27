@@ -75,6 +75,10 @@ on:
         description: With cloud, retry albums an earlier run could not name (use a stronger cloud_model)
         type: boolean
         default: false
+      cloud_queue:
+        description: With cloud and crawl_run, the rows are the live "needs a name" queue (any seller, one try per model)
+        type: boolean
+        default: false
       max_usd:
         description: With cloud, spending cap per machine in USD (6 machines; counts earlier runs of the chain)
         type: string
@@ -307,6 +311,7 @@ jobs:
           MAX_USD: ${{ inputs.max_usd || '1.75' }}
           RUN_MAX_USD: ${{ inputs.cloud_model == 'claude-haiku-5-5' && '0.5' || '0.33' }}
           CLOUD_RETRY: ${{ inputs.cloud_retry }}
+          CLOUD_QUEUE: ${{ inputs.cloud_queue }}
           CLOUD_RETRY_TAG: ${{ inputs.cloud_model == 'claude-haiku-5-5' && 'haiku' || inputs.cloud_model == 'gpt-5.6-luna' && 'luna56' || inputs.cloud_model == 'gpt-6-luna' && 'hint' || inputs.cloud_model }}
           SHARD: ${{ matrix.shard }}
           SHARDS: '6'
@@ -330,7 +335,7 @@ jobs:
       - name: Continue in a new run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=${{ inputs.cloud_model }} -f albums_per_seller=${{ inputs.albums_per_seller }} -f cloud_sellers=${{ inputs.cloud_sellers }} -f crawl_run=${{ inputs.crawl_run }} -f cloud_retry=${{ inputs.cloud_retry }} -f max_usd=${{ inputs.max_usd }}
+        run: gh workflow run identify.yml -R ${{ github.repository }} -f cloud=true -f publish=true -f cloud_model=${{ inputs.cloud_model }} -f albums_per_seller=${{ inputs.albums_per_seller }} -f cloud_sellers=${{ inputs.cloud_sellers }} -f crawl_run=${{ inputs.crawl_run }} -f cloud_retry=${{ inputs.cloud_retry }} -f cloud_queue=${{ inputs.cloud_queue }} -f max_usd=${{ inputs.max_usd }}
   cloud-rename:
     if: ${{ inputs.cloud_rename && !inputs.cloud }}
     runs-on: ubuntu-latest
