@@ -440,7 +440,7 @@ async function auditAlbumQueue(mode) {
       after = page.at(-1).album_key;
     }
   }
-  const wanted = { names: ['name'], several: ['links'] }[mode] ?? ['link', 'links', 'name', 'price'];
+  const wanted = { names: ['name'], several: ['links'], prices: ['price'] }[mode] ?? ['link', 'links', 'name', 'price'];
   const rows = queue.filter(item => wanted.includes(item.reason) && (!auditKeys.size || auditKeys.has(item.album_key)));
   const counts = {};
   for (const item of rows) counts[item.reason] = (counts[item.reason] ?? 0) + 1;
@@ -488,6 +488,7 @@ async function auditAlbumQueue(mode) {
           if (item.reason === 'name') appendFileSync(naming, JSON.stringify(row) + '\n');
           else {
             if (mode === 'several') appendFileSync('queue-audit/several-links.jsonl', JSON.stringify(row) + '\n');
+            if (mode === 'prices') appendFileSync('queue-audit/price-rows.jsonl', JSON.stringify(row) + '\n');
             fresh.push(row);
           }
         } catch (error) {
@@ -516,7 +517,7 @@ async function auditAlbumQueue(mode) {
 }
 
 if (process.argv.includes('--redeliver')) {
-  if (['queue', 'samples', 'names', 'counts', 'several', 'targeted'].includes(process.env.REDELIVER_ALBUMS)) {
+  if (['queue', 'samples', 'names', 'counts', 'several', 'prices', 'targeted'].includes(process.env.REDELIVER_ALBUMS)) {
     await auditAlbumQueue(process.env.REDELIVER_ALBUMS);
     process.exit(process.exitCode ?? 0);
   }
