@@ -97,6 +97,13 @@ function queuedAlbum(row) {
   if (photos.length >= 2) return { seller, key: seller + ':' + id, photos, title: title.slice(0, 200) };
 }
 
+// The name read from the photos, keeping the style code of the seller's own title ("#P200 AD Nite Jogger BD7954").
+function shoeTitle(original, name) {
+  const code = String(original).match(/\b(?:[A-Z]{2}\d{4}|\d{6}|\d{4}[A-Z]\d{3})-\d{3}\b|\b(?:[A-Z]{2}\d{4,6}|[A-Z]\d{5,6})\b/i)?.[0];
+  const title = name.replace(/^Jordan (?=Air Jordan\b)/i, '');
+  return code && !title.toUpperCase().includes(code.toUpperCase()) ? title + ' ' + code : title;
+}
+
 async function photo(source) {
   // Fetched straight from Yupoo with the seller's album as referer, the same header api/image.js sends.
   // Going through /image-proxy billed every photo to Vercel's Fast Origin Transfer and paused the site.
@@ -899,10 +906,21 @@ if (process.argv.includes('--cloud')) {
     pending = {};
     const resultKeys = Object.keys(results);
     if (process.env.PUBLISH !== 'true' || !resultKeys.length) return;
+    const crawlId = 'names-' + (process.env.GITHUB_RUN_ID || 'local');
+    const shoeKeys = resultKeys.filter(key => key.startsWith('budgetshoess:'));
+    const otherKeys = resultKeys.filter(key => !shoeKeys.includes(key));
+    if (otherKeys.length) send(otherKeys, () => fromCrawl
+      ? { crawlRows: otherKeys.map(key => rowOf.get(key)), crawlId, observedAt: new Date().toISOString(), modelResults: Object.fromEntries(otherKeys.map(key => [key, results[key]])) }
+      : { eventType, resource, modelResults: results });
+    // The importer reads BudgetShoes names from the album title, and looks up at most four of its prices per request.
+    for (let index = 0; index < shoeKeys.length; index += 4) {
+      const keys = shoeKeys.slice(index, index + 4);
+      send(keys, () => ({ crawlRows: keys.map(key => ({ ...rowOf.get(key), title: shoeTitle(rowOf.get(key).title, results[key].title) })), crawlId, observedAt: new Date().toISOString() }));
+    }
+  };
+  const send = (resultKeys, build) => {
     delivering = delivering.then(async () => {
-      const payload = fromCrawl
-        ? { crawlRows: resultKeys.map(key => rowOf.get(key)), crawlId: 'names-' + (process.env.GITHUB_RUN_ID || 'local'), observedAt: new Date().toISOString(), modelResults: results }
-        : { eventType, resource, modelResults: results };
+      const payload = build();
       for (let attempt = 1; attempt <= 4; attempt++) {
         try {
           const response = await importerRequest(payload);
