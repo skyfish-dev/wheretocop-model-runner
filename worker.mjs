@@ -461,7 +461,11 @@ async function auditAlbumQueue(mode) {
   const counts = {};
   for (const item of rows) counts[item.reason] = (counts[item.reason] ?? 0) + 1;
   console.log('Queue counts: ' + JSON.stringify(counts));
-  if (mode === 'counts') return;
+  if (mode === 'counts') {
+    // Short lists are worth reading one by one.
+    for (const reason of Object.keys(counts)) if (counts[reason] <= 40) for (const item of rows.filter(row => row.reason === reason)) console.log('Waiting (' + reason + '): ' + item.album_key + ' | ' + item.title);
+    return;
+  }
   mkdirSync('queue-audit', { recursive: true });
   const report = 'queue-audit/audit.ndjson';
   const naming = 'queue-audit/naming.jsonl';
@@ -474,6 +478,9 @@ async function auditAlbumQueue(mode) {
       return [{ albumUrl: item.source_url, title: item.title, description: price + item.purchase_url, images: item.images }];
     });
     const eligible = candidates.filter(queuedAlbum);
+    for (const item of rows.filter(item => !eligible.some(row => row.albumUrl === item.source_url)).slice(0, 40)) {
+      console.log('Not sent for naming: ' + item.album_key + ' | ' + item.title + ' | photos ' + (item.images?.length ?? 0) + ' | ' + (item.purchase_url ?? 'no link'));
+    }
     writeFileSync(naming, eligible.map(row => JSON.stringify(row)).join('\n'));
     console.log('Found ' + eligible.length + ' eligible naming rows out of ' + rows.length + ' waiting albums.');
     return;
