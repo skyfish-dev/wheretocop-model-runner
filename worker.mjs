@@ -482,13 +482,25 @@ async function auditAlbumQueue(mode) {
           }
           if (!response.ok) throw Error('Yupoo HTTP ' + response.status);
           const row = parseAlbumPage(await response.text(), { url: url.href, title: item.title }, { store: seller });
+          // BudgetShoes places its actual seller price at the start of the live title (#P299, 260¥, etc.).
+          // Normalize that direct evidence for the importer; retain the queue's known purchase URL if the seller
+          // removed it from the live page after the product was imported.
+          const priceEvidence = mode === 'prices'
+            ? row.title.match(/^\s*\.?\s*(?:#?P)?(\d{2,4})(?=\D)/i)?.[1]
+            : undefined;
+          if (priceEvidence) row.description = ('Price: ¥' + priceEvidence + '\n' + (item.purchase_url || '') + '\n' + (row.description || '')).trim();
           const hasLink = looksLinked.test(row.description);
-          appendFileSync(report, JSON.stringify({ album: item.album_key, reason: item.reason, hasLink, photos: row.images.length }) + '\n');
+          appendFileSync(report, JSON.stringify({ album: item.album_key, reason: item.reason, hasLink, photos: row.images.length, ...(priceEvidence && { priceCny: Number(priceEvidence) }) }) + '\n');
+          if (mode === 'prices') {
+            if (!priceEvidence || !row.images.length) return;
+            appendFileSync('queue-audit/price-rows.jsonl', JSON.stringify(row) + '\n');
+            fresh.push(row);
+            return;
+          }
           if (!hasLink || !row.images.length) return;
           if (item.reason === 'name') appendFileSync(naming, JSON.stringify(row) + '\n');
           else {
             if (mode === 'several') appendFileSync('queue-audit/several-links.jsonl', JSON.stringify(row) + '\n');
-            if (mode === 'prices') appendFileSync('queue-audit/price-rows.jsonl', JSON.stringify(row) + '\n');
             fresh.push(row);
           }
         } catch (error) {
