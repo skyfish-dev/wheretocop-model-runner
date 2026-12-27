@@ -49,7 +49,7 @@ on:
         type: string
         default: ''
       redeliver_albums:
-        description: Comma-separated IDs, shortlinks for unresolved URLs, queue for an audit, names for naming, several for ambiguous links, prices for price evidence, targeted for a checkpoint retry, counts for totals, or samples for reported albums
+        description: Comma-separated IDs, shortlinks for unresolved URLs, queue for an audit, names for naming, several for ambiguous links, prices for price evidence, targeted for a checkpoint retry, counts for totals, samples for reported albums, or dismiss to take what the audit in crawl_run could not publish off the lists (a preview unless publish is on)
         type: string
         default: ''
       audit_keys:
@@ -134,9 +134,10 @@ jobs:
           REDELIVER_SELLERS: ${{ inputs.redeliver_sellers }}
           REDELIVER_ALBUMS: ${{ inputs.redeliver_albums }}
           AUDIT_KEYS: ${{ inputs.audit_keys }}
+          PUBLISH: ${{ inputs.publish }}
         run: node worker.mjs --redeliver
       - name: Save queue audit evidence and naming candidates
-        if: ${{ always() && inputs.redeliver && (inputs.redeliver_albums == 'queue' || inputs.redeliver_albums == 'samples' || inputs.redeliver_albums == 'names' || inputs.redeliver_albums == 'several' || inputs.redeliver_albums == 'prices' || inputs.redeliver_albums == 'targeted') }}
+        if: ${{ always() && inputs.redeliver && (inputs.redeliver_albums == 'queue' || inputs.redeliver_albums == 'samples' || inputs.redeliver_albums == 'names' || inputs.redeliver_albums == 'several' || inputs.redeliver_albums == 'prices' || inputs.redeliver_albums == 'targeted' || (inputs.redeliver_albums == 'dismiss' && inputs.publish)) }}
         uses: actions/upload-artifact@v4
         with:
           name: rows-queue-audit

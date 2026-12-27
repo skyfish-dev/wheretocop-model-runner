@@ -433,6 +433,52 @@ if (process.argv.includes('--reimport') || process.argv.includes('--price')) {
 
 // Send saved crawl rows (CRAWL_ROWS_DIR) to the importer again, with no AI, so new import rules (short links with
 // dashes, several links per album) reach albums already crawled. REDELIVER_SELLERS limits it to some sellers.
+// Takes what cannot be published off the to-do lists, after a full queue audit (crawl_run) has re-read every album.
+// Kept on the lists: albums the audit could not load, and albums it never saw. The dismissed keys are saved for an undo.
+async function dismissQueue() {
+  const { mkdirSync, appendFileSync, readdirSync, statSync } = await import('node:fs');
+  const files = [];
+  const walk = path => { for (const name of readdirSync(path)) { const full = path + '/' + name; if (statSync(full).isDirectory()) walk(full); else if (name === 'audit.ndjson') files.push(full); } };
+  walk(process.env.CRAWL_ROWS_DIR);
+  if (!files.length) throw Error('No audit.ndjson in the downloaded audit.');
+  const audited = new Map(files.flatMap(file => readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse)).map(row => [row.album, row]));
+  const keep = new Set((process.env.AUDIT_KEYS || '').split(',').map(key => key.trim()).filter(Boolean));
+  const rows = [];
+  for (let after = ''; ;) {
+    const response = await importerRequest({ queueAudit: { after, all: true } });
+    if (!response.ok) throw Error('Queue audit returned HTTP ' + response.status);
+    const page = await response.json();
+    rows.push(...page);
+    if (page.length < 500) break;
+    after = page.at(-1).album_key;
+  }
+  const settled = item => {
+    if (keep.has(item.album_key)) return false;
+    if (['product', 'photos'].includes(item.reason)) return true;
+    const seen = audited.get(item.album_key);
+    return !!seen && (!seen.error || seen.error === 'Yupoo HTTP 404');
+  };
+  const going = rows.filter(settled);
+  const tally = list => JSON.stringify(list.reduce((all, item) => ({ ...all, [item.reason]: (all[item.reason] ?? 0) + 1 }), {}));
+  console.log('Waiting ' + rows.length + ' ' + tally(rows) + ', to dismiss ' + going.length + ' ' + tally(going));
+  if (process.env.PUBLISH !== 'true') { console.log('Preview only: nothing dismissed.'); return; }
+  mkdirSync('queue-audit', { recursive: true });
+  let done = 0;
+  for (let offset = 0; offset < going.length; offset += 100) {
+    const keys = going.slice(offset, offset + 100).map(item => item.album_key);
+    let ok = false;
+    for (let attempt = 0; attempt < 6 && !ok; attempt++) {
+      const response = await importerRequest({ queueDismiss: { keys } }).catch(error => ({ ok: false, status: error.message }));
+      ok = response.ok;
+      if (!ok) { console.log('Dismiss HTTP ' + response.status); await new Promise(resolve => setTimeout(resolve, 10000)); }
+    }
+    if (!ok) { process.exitCode = 1; continue; }
+    appendFileSync('queue-audit/dismissed.txt', keys.join('\n') + '\n');
+    done += keys.length;
+  }
+  console.log('Dismissed ' + done + ' of ' + going.length + ' albums.');
+}
+
 async function auditAlbumQueue(mode) {
   const { mkdirSync, appendFileSync } = await import('node:fs');
   const auditKeys = new Set((process.env.AUDIT_KEYS || '').split(',').map(key => key.trim()).filter(Boolean));
@@ -442,6 +488,7 @@ async function auditAlbumQueue(mode) {
     { album_key: 'eaglerep:268292981', source_url: 'https://eaglerep.x.yupoo.com/albums/268292981?uid=1', reason: 'link' },
     { album_key: 'budgetshoess:161746607', source_url: 'https://budgetshoess.x.yupoo.com/albums/161746607?uid=1', reason: 'link' },
   ];
+  if (mode === 'dismiss') return dismissQueue();
   const queue = mode === 'samples' ? samples : [];
   if (mode !== 'samples') {
     let after = '';
@@ -485,7 +532,8 @@ async function auditAlbumQueue(mode) {
     console.log('Found ' + eligible.length + ' eligible naming rows out of ' + rows.length + ' waiting albums.');
     return;
   }
-  const looksLinked = /https?:\/\/(?:(?:[\w.-]+\.)?weidian\.com\/item\.html\?[^\s]*itemID=\d{6,20}|item\.taobao\.com\/item\.htm\?[^\s]*[?&]?id=\d{6,20}|k\.youshop10\.com\/[\w=-]{4,32})/i;
+  // The site repairs mangled links itself (weidiancom, item.htmlitemID=, a quote in the middle): anything Weidian-like is sent.
+  const looksLinked = /weidian\.?com\S*\/ite|weidian\.com\/?item|item\.taobao\.com\/?item|https?:\/\/(?:(?:[\w.-]+\.)?weidian\.com\/item\.html\?[^\s]*itemID=\d{6,20}|item\.taobao\.com\/item\.htm\?[^\s]*[?&]?id=\d{6,20}|k\.youshop10\.com\/[\w=-]{4,32})/i;
   let delivered = 0, fetchFailures = 0, importFailures = 0;
   for (let offset = 0; offset < rows.length; offset += 30) {
     const chunk = rows.slice(offset, offset + 30);
@@ -552,7 +600,7 @@ async function auditAlbumQueue(mode) {
 }
 
 if (process.argv.includes('--redeliver')) {
-  if (['queue', 'samples', 'names', 'counts', 'several', 'prices', 'targeted'].includes(process.env.REDELIVER_ALBUMS)) {
+  if (['queue', 'samples', 'names', 'counts', 'several', 'prices', 'targeted', 'dismiss'].includes(process.env.REDELIVER_ALBUMS)) {
     await auditAlbumQueue(process.env.REDELIVER_ALBUMS);
     process.exit(process.exitCode ?? 0);
   }
@@ -881,7 +929,7 @@ if (process.argv.includes('--cloud')) {
   const livePhotos = retry ? new Set((await liveCatalog()).flatMap(item => (item.images ?? []).map(photoKey))) : new Set();
   // CLOUD_QUEUE: the rows are the live "needs a name" queue. Each model tries each of its albums once, whatever earlier runs did.
   const fromQueue = process.env.CLOUD_QUEUE === 'true';
-  const doneKey = key => (fromQueue ? 'queue2-' + cloudModel + ':' : retry ? (process.env.CLOUD_RETRY_TAG || 'retry') + ':' : '') + key;
+  const doneKey = key => (fromQueue ? 'queue3-' + cloudModel + ':' : retry ? (process.env.CLOUD_RETRY_TAG || 'retry') + ':' : '') + key;
   const take = row => {
     const item = fromQueue ? queuedAlbum(row) : candidate(row);
     if (!item || (!fromQueue && !only.has(item.seller)) || keys.has(item.key) || done.has(doneKey(item.key)) || !ofShard(item.key)) return;
