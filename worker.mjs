@@ -101,7 +101,7 @@ function queuedAlbum(row) {
 function shoeTitle(original, name) {
   const code = String(original).match(/\b(?:[A-Z]{2}\d{4}|\d{6}|\d{4}[A-Z]\d{3})-\d{3}\b|\b(?:[A-Z]{2}\d{4,6}|[A-Z]\d{5,6})\b/i)?.[0];
   const title = name.replace(/^Jordan (?=Air Jordan\b)/i, '');
-  return code && !title.toUpperCase().includes(code.toUpperCase()) ? title + ' ' + code : title;
+  return code && !title.toUpperCase().includes(code.toUpperCase()) ? title + ' · ' + code : title;
 }
 
 async function photo(source) {
@@ -915,13 +915,13 @@ if (process.argv.includes('--cloud')) {
     // The importer reads BudgetShoes names from the album title, and looks up at most four of its prices per request.
     for (let index = 0; index < shoeKeys.length; index += 4) {
       const keys = shoeKeys.slice(index, index + 4);
-      send(keys, () => ({ crawlRows: keys.map(key => ({ ...rowOf.get(key), title: shoeTitle(rowOf.get(key).title, results[key].title) })), crawlId, observedAt: new Date().toISOString() }));
+      send(keys, () => ({ crawlRows: keys.map(key => ({ ...rowOf.get(key), title: shoeTitle(rowOf.get(key).title, results[key].title), photoName: true })), crawlId, observedAt: new Date().toISOString() }));
     }
   };
   const send = (resultKeys, build) => {
     delivering = delivering.then(async () => {
       const payload = build();
-      for (let attempt = 1; attempt <= 4; attempt++) {
+      for (let attempt = 1; attempt <= 8; attempt++) {
         try {
           const response = await importerRequest(payload);
           console.log('Delivered ' + resultKeys.length + ': HTTP ' + response.status + ' ' + (await response.text()).slice(0, 120));
@@ -934,7 +934,7 @@ if (process.argv.includes('--cloud')) {
         } catch (error) {
           console.log('Delivery failed: ' + error.message);
         }
-        if (attempt < 4) await new Promise(resolve => setTimeout(resolve, attempt * 15000));
+        if (attempt < 8) await new Promise(resolve => setTimeout(resolve, 8000 + Math.random() * 12000));
       }
       failedDeliveries += resultKeys.length;
     });
