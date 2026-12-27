@@ -757,7 +757,7 @@ async function cloudIdentify(item, cloudModel, hint, describe = false) {
     const text = String(json.choices?.[0]?.message?.content ?? '');
     let answer;
     try { answer = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? ''); } catch { answer = {}; }
-    const title = typeof answer.title === 'string' ? answer.title.normalize('NFKC').replace(/\s+[-–—]\s+|,\s*/g, ' ')
+    const title = typeof answer.title === 'string' ? answer.title.normalize('NFKC').replace(/\bR\d{4,6}-H\d{1,3}\b/g, ' ').replace(/\s+[-–—]\s+|,\s*/g, ' ')
       .replace(/(\p{L})\s*\/\s*(\p{L})/gu, '$1 $2').replace(/\s+/g, ' ').trim() : '';
     if (process.env.PUBLISH !== 'true') console.log(item.key + ': ' + JSON.stringify(answer) + ' ' + evidence[0]);
     // No visible brand: "Unbranded <type> <colour>", published as such.
@@ -766,11 +766,13 @@ async function cloudIdentify(item, cloudModel, hint, describe = false) {
       if ((plain.match(/\p{L}{2,}/gu) ?? []).length >= 2 && plain.length <= 80) return { title: 'Unbranded ' + plain, evidence, model: cloudModel };
       return null;
     }
-    if (answer.status !== 'unknown' && title.length >= 5 && title.length <= 160 && acceptableTitle(title)) return { title, evidence, model: cloudModel };
+    // Words that usually mean a guess are part of these real names: Maison Margiela's Replica line, the label Good Brand.
+    const judged = title.replace(/\b(margiela) replica\b/gi, '$1').replace(/\b(good|good lovers|all) brand\b/gi, '$1 label');
+    if (answer.status !== 'unknown' && title.length >= 5 && title.length <= 160 && acceptableTitle(judged)) return { title, evidence, model: cloudModel };
     // Smaller streetwear brands (Valabasas, Derschutze, Mertra...) are not on the brand list: a name the model marked
     // identified still counts when it is a full product name without hedging.
     if (answer.status === 'identified' && title.length <= 160 && (title.match(/\p{L}{2,}/gu) ?? []).length >= 3
-      && !/\b(?:unknown|unidentified|unbranded|probably|possibly|maybe|generic|replica|unclear|brand)\b/i.test(title)) return { title, evidence, model: cloudModel };
+      && !/\b(?:unknown|unidentified|unbranded|probably|possibly|maybe|generic|replica|unclear|brand)\b/i.test(judged)) return { title, evidence, model: cloudModel };
     return null;
   }
 }
@@ -958,6 +960,8 @@ if (process.argv.includes('--cloud')) {
         return undefined;
       });
       tried++;
+      // Nothing came back (timeout, busy model): waiting albums go to the end of the line, up to four times.
+      if (result === undefined && fromQueue && !stop && (item.tries = (item.tries ?? 0) + 1) <= 4) { queue.push(item); tried--; await new Promise(resolve => setTimeout(resolve, 5000)); }
       if (result === undefined) continue;
       if (!result || process.env.PUBLISH !== 'true') done.add(doneKey(item.key));
       if (result) { named++; pending[item.key] = result; if (process.env.PUBLISH === 'true' && named % 25 === 0) console.log(item.key + ': ' + result.title); }
