@@ -7,10 +7,13 @@ export function siteHealth({ catalog, minimum = 10_000, slow = 10_000, every = 1
   async function check() {
     const url = new URL(catalog);
     url.searchParams.set('limit', '1');
-    url.searchParams.set('check', String(now())); // A new address each time, so the CDN does not answer.
     const started = now();
     try {
-      const response = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
+      // The catalog validates its query string, so bypass caches with request options instead
+      // of an unsupported cache-busting parameter that would make the health check return 400.
+      const response = await fetchImpl(url, {
+        signal: AbortSignal.timeout(30_000), cache: 'no-store', headers: { 'cache-control': 'no-cache' },
+      });
       if (!response.ok) return 'the catalog answered HTTP ' + response.status;
       const { total } = await response.json();
       if (!(total >= minimum)) return 'the catalog shows only ' + total + ' products';
