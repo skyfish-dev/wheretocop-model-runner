@@ -28,7 +28,9 @@ const BROWSER_HEADERS = Object.freeze({
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
 });
 
-const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+// Cloudflare 522 means the edge timed out connecting to Yupoo's origin. It is transient
+// and must be retried, otherwise one unlucky category page leaves coverage permanently partial.
+const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504, 522]);
 
 export function sleep(ms) {
     return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
