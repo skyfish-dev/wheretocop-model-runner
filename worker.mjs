@@ -535,6 +535,8 @@ async function auditAlbumQueue(mode) {
   // The site repairs mangled links itself (weidiancom, item.htmlitemID=, a quote in the middle): anything Weidian-like is sent.
   // Names given by a person who looked at the photos; the seller's own price stays in front of the name.
   const manualNames = JSON.parse(readFileSync('manual-names.json', 'utf8'));
+  // The seller pasted these links into the middle of the size list; the item numbers were checked on Weidian.
+  const manualLinks = { 'budgetshoess:161871672': '7858406367', 'budgetshoess:161873832': '7860722864' };
   const looksLinked = /weidian\.?com\S*\/ite|weidian\.com\/?item|item\.taobao\.com\/?item|https?:\/\/(?:(?:[\w.-]+\.)?weidian\.com\/item\.html\?[^\s]*itemID=\d{6,20}|item\.taobao\.com\/item\.htm\?[^\s]*[?&]?id=\d{6,20}|k\.youshop10\.com\/[\w=-]{4,32})/i;
   let delivered = 0, fetchFailures = 0, importFailures = 0;
   for (let offset = 0; offset < rows.length; offset += 30) {
@@ -555,6 +557,9 @@ async function auditAlbumQueue(mode) {
           }
           if (!response.ok) throw Error('Yupoo HTTP ' + response.status);
           const row = parseAlbumPage(await response.text(), { url: url.href, title: item.title }, { store: seller });
+          // "itemID==7911067159", "itemID7911902066": the number is whole, only the equals sign is wrong.
+          row.description = String(row.description ?? '').replace(/(weidian\.com\/item\.html\?itemID)=*(?=\d{9,11}(?![\d.]))/gi, '$1=');
+          if (manualLinks[item.album_key]) row.description = 'https://weidian.com/item.html?itemID=' + manualLinks[item.album_key];
           if (manualNames[item.album_key]) row.title = (row.title.match(/^\s*[¥￥]\s*\d+/)?.[0] ?? '') + ' ' + manualNames[item.album_key];
           // BudgetShoes places its actual seller price at the start of the live title (#P299, 260¥, etc.).
           // Normalize that direct evidence for the importer; retain the queue's known purchase URL if the seller
@@ -585,18 +590,23 @@ async function auditAlbumQueue(mode) {
       await new Promise(resolve => setTimeout(resolve, 400));
     }
     if (!fresh.length) continue;
-    const payload = { crawlRows: fresh, crawlId: 'queue-audit-' + process.env.GITHUB_RUN_ID + '-' + offset, observedAt: new Date().toISOString() };
+    // The importer prices at most four BudgetShoes albums per request and drops the unpriced rest.
+    const shoes = fresh.filter(row => /budgetshoess/.test(row.albumUrl)), others = fresh.filter(row => !/budgetshoess/.test(row.albumUrl));
+    const parts = [...(others.length ? [others] : []), ...Array.from({ length: Math.ceil(shoes.length / 4) }, (_, n) => shoes.slice(n * 4, n * 4 + 4))];
+    for (const [index, part] of parts.entries()) {
+    const payload = { crawlRows: part, crawlId: 'queue-audit-' + process.env.GITHUB_RUN_ID + '-' + offset + '-' + index, observedAt: new Date().toISOString() };
     let ok = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const response = await importerRequest(payload);
-        console.log('Audit submitted ' + fresh.length + ' rows: HTTP ' + response.status + ' ' + (await response.text()).slice(0, 160));
+        console.log('Audit submitted ' + part.length + ' rows: HTTP ' + response.status + ' ' + (await response.text()).slice(0, 160));
         if (response.ok) { ok = true; break; }
       } catch (error) { console.log('Audit import request: ' + error.message); }
       await new Promise(resolve => setTimeout(resolve, 15000 * (attempt + 1)));
     }
-    if (ok) delivered += fresh.length;
-    else importFailures += fresh.length;
+    if (ok) delivered += part.length;
+    else importFailures += part.length;
+    }
   }
   console.log('Audit checked ' + rows.length + ', sent ' + delivered + ', fetch failures ' + fetchFailures + ', import failures ' + importFailures);
   if (fetchFailures || importFailures) process.exitCode = 1;
