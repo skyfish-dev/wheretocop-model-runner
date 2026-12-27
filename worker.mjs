@@ -533,6 +533,8 @@ async function auditAlbumQueue(mode) {
     return;
   }
   // The site repairs mangled links itself (weidiancom, item.htmlitemID=, a quote in the middle): anything Weidian-like is sent.
+  // Names given by a person who looked at the photos; the seller's own price stays in front of the name.
+  const manualNames = JSON.parse(readFileSync('manual-names.json', 'utf8'));
   const looksLinked = /weidian\.?com\S*\/ite|weidian\.com\/?item|item\.taobao\.com\/?item|https?:\/\/(?:(?:[\w.-]+\.)?weidian\.com\/item\.html\?[^\s]*itemID=\d{6,20}|item\.taobao\.com\/item\.htm\?[^\s]*[?&]?id=\d{6,20}|k\.youshop10\.com\/[\w=-]{4,32})/i;
   let delivered = 0, fetchFailures = 0, importFailures = 0;
   for (let offset = 0; offset < rows.length; offset += 30) {
@@ -553,6 +555,7 @@ async function auditAlbumQueue(mode) {
           }
           if (!response.ok) throw Error('Yupoo HTTP ' + response.status);
           const row = parseAlbumPage(await response.text(), { url: url.href, title: item.title }, { store: seller });
+          if (manualNames[item.album_key]) row.title = (row.title.match(/^\s*[¥￥]\s*\d+/)?.[0] ?? '') + ' ' + manualNames[item.album_key];
           // BudgetShoes places its actual seller price at the start of the live title (#P299, 260¥, etc.).
           // Normalize that direct evidence for the importer; retain the queue's known purchase URL if the seller
           // removed it from the live page after the product was imported.
@@ -569,7 +572,7 @@ async function auditAlbumQueue(mode) {
             return;
           }
           if (!hasLink || !row.images.length) return;
-          if (item.reason === 'name') appendFileSync(naming, JSON.stringify(row) + '\n');
+          if (item.reason === 'name' && !manualNames[item.album_key]) appendFileSync(naming, JSON.stringify(row) + '\n');
           else {
             if (mode === 'several') appendFileSync('queue-audit/several-links.jsonl', JSON.stringify(row) + '\n');
             fresh.push(row);
